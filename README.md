@@ -1,87 +1,83 @@
 # Codex Quota
 
-一个 macOS 原生 Codex 额度组件。安装位置：`~/Applications/Codex Quota.app`。
-
-## 应用截图
+原生 macOS 额度浮窗，默认停靠在 Codex 窗口右侧。SwiftUI + AppKit，macOS 13 及以上，无第三方依赖。
 
 <p align="center">
-  <img src="docs/images/expanded-dark.png" width="420" alt="Codex Quota 展开视图">
+  <img src="docs/images/sidebar-light.png" width="296" alt="浅色侧边栏：短周期和每周剩余额度、上下文用量">
+  <img src="docs/images/sidebar-dark.png" width="296" alt="深色侧边栏">
 </p>
 
-<p align="center">
-  <img src="docs/images/minibar-light.png" width="420" alt="Codex Quota 浅色 minibar"><br>
-  <img src="docs/images/minibar-dark.png" width="420" alt="Codex Quota 深色 minibar">
-</p>
-
-> 截图中的额度为界面预览样例，不是真实账号数据。
+> 图片由应用原生视图渲染，数字是预览样例，不是实际账号数据。
 
 ## 使用
 
-1. 打开 **Codex Quota.app**，确保 Codex 桌面应用已登录。
-2. 菜单栏中的终端图标显示短周期剩余百分比；点击展开卡片，右键可切换显示模式。
-3. 拖动卡片左上角 **Codex 标题区域**，靠近 Codex 窗口四边后松手吸附；拖离解除。迷你条从左侧终端图标拖动；空心图钉点击吸附当前 Codex，实心图钉点击解除。
-4. 右上角「−」折叠；迷你条右侧按钮展开；滑杆图标打开设置。
-5. 设置中的「登录后自动启动」可开启开机登录启动；默认关闭。系统要求确认时会打开登录项设置。
+1. 登录 Codex 桌面应用。如果旧版 Codex Quota 正在运行，先从菜单栏右键退出，再打开新版 **Codex Quota.app**。
+2. **Session** 和 **Weekly** 的深色条、百分比表示剩余额度；竖线表示到重置时还剩多少比例的时间。悬停查看具体周期与重置倒计时。剩余低于 30% / 20% 时分别变为橙色。小圆点表示数据过期或连接异常，未知额度不当作 0%。
+3. **上下文** 显示最近一次报告的用量 / 窗口容量，进度条表示已用比例。点击这行打开设置，可以刷新、切换额度类型、主题、布局和显示模式。
+4. **拖动 Session 或 Weekly** 移动浮窗。窗口外侧空间不够时自动贴到右侧内沿；没有 Codex 窗口时首次显示在屏幕右侧。拖离可解除吸附，在设置中点「吸附当前 Codex」恢复默认右侧居中。
+5. 菜单栏终端图标显示短周期剩余百分比；单击唤回，右键切换布局、显示模式或退出。原有详情卡片和迷你条仍在，侧边栏单独记忆位置，不覆盖原布局的位置。
+
+<details>
+<summary>详情卡片和迷你条</summary>
+
+<p align="center">
+  <img src="docs/images/expanded-dark.png" width="304" alt="详情卡片"><br>
+  <img src="docs/images/minibar-light.png" width="304" alt="浅色迷你条"><br>
+  <img src="docs/images/minibar-dark.png" width="304" alt="深色迷你条">
+</p>
+
+详情卡片从左上标题拖动；右上角可切换侧边栏、折叠为迷你条或打开设置。迷你条从左侧终端图标拖动，图钉可切换吸附，右侧按钮展开卡片。
+
+</details>
 
 ## 显示与吸附
 
 | 模式 | 行为 |
 |---|---|
-| 跟随 Codex（默认） | 绑定窗口在当前桌面可见且 Codex 在前台时显示；窗口隐藏、最小化或切换其他应用时收起；恢复后显示。 |
-| 始终置顶 | Codex 隐藏、最小化或退出后仍独立显示。 |
+| 始终置顶（首次使用默认） | 切换其他应用、隐藏或最小化 Codex 后仍显示。已有用户保留原先选定的模式。 |
+| 跟随 Codex | 绑定窗口在当前桌面可见且 Codex 在前台时显示；切走或最小化后收起。 |
 | 普通窗口 | 不置顶，允许其他窗口覆盖。 |
 
-位置吸附和显示模式独立。默认吸附 Codex 右侧，屏幕外侧没有空间时贴到窗口内侧。支持左、右、上、下吸附，保留沿边偏移，移动或调整 Codex 窗口时同步更新。拖动中约每 50ms 跟踪，空闲时降低频率。
+吸附和显示模式相互独立。四边均可吸附；手动拖到边缘会记住沿边偏移。绑定具体窗口 ID，关闭绑定窗口后不会跳到另一个任务窗口。重启 Codex 后重新识别。窗口跟踪只使用系统提供的位置、可见状态和窗口 ID，不截屏。
 
-多窗口时绑定具体窗口 ID；关闭绑定窗口后，不自动跳到另一个任务窗口。需要时从设置点击「吸附当前 Codex」。重启 Codex 后重新识别窗口。
+从菜单栏主动唤出时，即使处于「跟随 Codex」也会临时显示约 12 秒。「收起到菜单栏」会一直收起到主动唤回。「登录后自动启动」默认关闭，可在设置中打开。
 
-从菜单栏主动唤出时，会临时显示约 12 秒，便于在 Codex 不在前台时操作设置。「收起到菜单栏」会保持收起，直到主动唤回。界面记住位置、吸附、折叠、显示模式、主题和刷新间隔。
+## 数据与隐私
 
-## 额度数据
-
-- 通过本机 Codex 自带的 `app-server` 使用 `account/rateLimits/read` 读取当前登录账号的真实额度。
-- 优先使用 `rateLimitsByLimitId`，支持多个额度桶；兼容旧版 `rateLimits`。
-- 展开卡片会显示当前账号可用的额度重置卡数量；服务端未返回时显示“重置卡 —”，不误报为 0 张。
-- 默认每 60 秒查询，可选 30 秒、2 分钟或 5 分钟，并接收 app-server 的额度更新通知。属于定时近实时更新，不承诺服务端秒级推送。
-- 查询不创建 AI 对话，不调用模型。应用不读取、复制或保存认证令牌，不需要 API Key。
-- 失败保留上次数据并标记过期，超时后退避重连；不把未知值当作 0%，不在重置时自行假定恢复到 100%。
-- 窗口跟踪只读系统窗口 ID、位置和可见性，不读取聊天内容；本机已验证无需辅助功能或录屏权限。
+- 额度：使用本机 Codex 自带的 `app-server` 和 `account/rateLimits/read` 查询真实账号额度。兼容 `rateLimitsByLimitId` 和 `rateLimits`。重置卡数量在设置和详情卡片中显示，未知时显示「—」。
+- 默认每 60 秒刷新，可选 30 秒、2 分钟、5 分钟，并接收额度变更通知。失败时保留上次数据并标记过期，超时后退避重连。不会因重置时间已到就假定恢复至 100%。
+- 上下文：优先使用 `thread/tokenUsage/updated` 提供的 `last.totalTokens` 和 `modelContextWindow`，不使用累计消耗。独立运行的额度组件可能收不到桌面会话通知，此时点击「上下文」可以选择开启「读取最近本地会话的上下文」。
+- **可选本地读取默认关闭。** 开启后，仅当侧边栏缺少实时读数时，查找 `$CODEX_HOME/sessions`（默认 `~/.codex/sessions`）下最近修改的 `rollout-*.jsonl`。只在本机检查文件末尾最多 512 KiB，从 `token_count` 事件提取数值，不保存或上传日志。最近更新的会话未必是前台对话；没有可靠读数时显示「—」。
+- 查询不创建对话、不调用模型，不需要 API Key。组件不读取、复制或保存认证令牌，不向第三方发送数据。
 
 ## 构建与验证
 
-需要 Xcode Command Line Tools / Swift 5.9+、macOS 13+。当前成品针对本机 Apple Silicon 构建，约 1.3 MB，无第三方依赖。
+在仓库根目录运行，需要 Swift 5.9+ 和 macOS 开发工具。默认构建本机架构，使用完整 Xcode 可选择通用版本。
 
 ```sh
-cd ~/CodexQuota
 swift test
 ./scripts/build.sh
-.build/release/CodexQuota --check-quota
-.build/release/CodexQuota --check-windows
-.build/release/CodexQuota --render-previews "$PWD/dist/previews"
+# 或同时构建 Apple 芯片 / Intel：
+./scripts/build.sh --universal
 ```
 
-`dist/Codex Quota.app` 是本地签名的成品。手动安装可拖到用户「应用程序」文件夹。不要移动已启用登录启动的应用；需要移动时先关闭登录启动，移动后重新开启。
-
-实际显隐检查（会短暂隐藏／恢复 Codex，并重启额度组件；结束恢复偏好与前台状态）：
+输出为本地临时签名的 `dist/Codex Quota.app`，未做 Apple 公证。可从该目录直接运行，或在退出旧版后拖到「应用程序」。移动已开启登录启动的副本前，请先关闭该选项，移动后再开启。
 
 ```sh
-xcrun swift scripts/check-window-lifecycle.swift
+exe="./dist/Codex Quota.app/Contents/MacOS/CodexQuota"
+"$exe" --render-previews "$PWD/dist/previews"  # 仅样例，不访问真实额度
+"$exe" --check-windows                        # 窗口检测
+"$exe" --check-quota                          # 使用本机登录状态查询实际额度
 ```
 
-已验证：额度读取、13 项自动化测试、发布构建与签名、深浅色与迷你条的实际视图渲染、真实 Codex 隐藏／恢复下两种置顶模式的区别。
+自动化测试覆盖吸附几何、副屏负坐标、显示策略、额度解析与更新、上下文来源及缺失值。预览命令验证原生视图尺寸、悬停提示、浅深色和边界状态。跨桌面、全屏、拖动、登录启动仍需实机交互检查。
 
-尚未在真实会话中自动验证：鼠标拖拽、最小化动画、跨 Space/全屏切换及重新登录启动。吸附几何、副屏负坐标和显示策略已有自动化覆盖；登录启动使用系统 SMAppService 接口。
+安装到 `~/Applications/Codex Quota.app` 后，可选用 `xcrun swift scripts/check-window-lifecycle.swift` 检查显隐模式。该脚本会重启额度组件并短暂隐藏和恢复 Codex，执行前请保存工作。
 
-预览图使用标明在代码中的固定样例数值，仅供界面检查；正常运行始终读取真实数据。
+## 卸载
 
-## 隐私
-
-应用只通过本机 Codex 进程读取额度，不读取或保存认证令牌、API Key、账号资料及聊天内容，也不向第三方服务发送数据。窗口吸附只读取 Codex 窗口的位置和可见状态。
+关闭「登录后自动启动」，退出组件，删除已安装的 `Codex Quota.app`。源码可按需保留。
 
 ## License
 
 [MIT](LICENSE)
-
-## 卸载
-
-先在设置中关闭「登录后自动启动」，退出应用，然后删除 `~/Applications/Codex Quota.app`。源码位于 `~/CodexQuota`，可按需保留。

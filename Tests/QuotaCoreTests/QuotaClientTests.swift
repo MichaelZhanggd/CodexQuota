@@ -36,6 +36,33 @@ time.sleep(2)
         XCTAssertFalse(client.isRunning)
     }
 
+    func testContextNotificationDoesNotReplaceOrCompleteQuotaRequest() throws {
+        let file = try peer("""
+import sys,json,time
+a=json.loads(sys.stdin.readline())
+print(json.dumps({'id':a['id'],'result':{}}),flush=True)
+sys.stdin.readline()
+b=json.loads(sys.stdin.readline())
+print(json.dumps({'method':'thread/tokenUsage/updated','params':{'tokenUsage':{'last':{'totalTokens':12345},'modelContextWindow':128000}}}),flush=True)
+print(json.dumps({'id':b['id'],'result':{'rateLimits':{'primary':{'usedPercent':23}}}}),flush=True)
+time.sleep(2)
+""")
+        let client = QuotaClient(executableURL: URL(fileURLWithPath: "/usr/bin/python3"), arguments: [file.path], timeout: 2)
+        let quota = expectation(description: "quota reply")
+        let context = expectation(description: "context event")
+        var latest: ContextUsage?
+        client.onContextUsage = { value in
+            latest = value
+            if value != nil { context.fulfill() }
+        }
+        client.onSnapshot = { _ in quota.fulfill() }
+        client.refresh()
+        wait(for: [context, quota], timeout: 4, enforceOrder: true)
+        XCTAssertEqual(latest, ContextUsage(used: 12345, capacity: 128000))
+        client.stop()
+        XCTAssertNil(latest)
+    }
+
     func testUnresponsiveServerReportsTimeoutAndStops() throws {
         let file = try peer("import time;time.sleep(4)")
         let done = expectation(description: "timeout surfaced")

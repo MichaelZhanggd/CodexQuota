@@ -23,6 +23,13 @@ public struct Attachment: Codable, Equatable {
     public enum Edge: String, Codable { case left, right, top, bottom }
     public var edge: Edge
     public var offset: Double
+    // Optional so pre-sidebar attachments keep their original edge offsets when decoded.
+    private var centered: Bool?
+    public static let centeredRight: Attachment = {
+        var position = Attachment(edge: .right, offset: 0)
+        position.centered = true
+        return position
+    }()
     public init(edge: Edge, offset: Double) { self.edge = edge; self.offset = offset }
     public static func snap(panel: CGRect, target: CGRect, screen: CGRect? = nil, threshold: Double = 28) -> Attachment? {
         var candidates: [(Double, Attachment)] = []
@@ -54,7 +61,8 @@ public struct Attachment: Codable, Equatable {
         var origin: CGPoint
         switch edge {
         case .right:
-            origin = CGPoint(x: target.maxX + 8, y: target.maxY - size.height - offset)
+            let y = centered == true ? (target.midY - size.height / 2).rounded() : target.maxY - size.height - offset
+            origin = CGPoint(x: target.maxX + 8, y: y)
             if origin.x + size.width > screen.maxX { origin.x = target.maxX - size.width - 8 }
         case .left:
             origin = CGPoint(x: target.minX - size.width - 8, y: target.maxY - size.height - offset)

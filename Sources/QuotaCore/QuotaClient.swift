@@ -3,6 +3,7 @@ import Foundation
 /// Owned and invoked by the main thread; results are also delivered on the main queue.
 public final class QuotaClient {
     public var onSnapshot: ((QuotaSnapshot) -> Void)?
+    public var onContextUsage: ((ContextUsage?) -> Void)?
     public var onStatus: ((String?, Bool) -> Void)?
     public var isRunning: Bool { process?.isRunning == true }
     private let executableURL: URL
@@ -58,7 +59,9 @@ public final class QuotaClient {
         }
         do { try p.run() } catch { fail("无法启动 Codex，请检查桌面应用是否已安装。") ; return }
         armTimeout()
-        send(["id": 1, "method": "initialize", "params": ["clientInfo": ["name": "codex_quota", "title": "Codex Quota", "version": "1.0.0"]]])
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.1.0"
+        let clientInfo = ["name": "codex_quota", "title": "Codex Quota", "version": version]
+        send(["id": 1, "method": "initialize", "params": ["clientInfo": clientInfo]])
     }
 
     private func send(_ object: [String: Any]) {
@@ -87,6 +90,10 @@ public final class QuotaClient {
                 } else if let result = message["result"] as? [String: Any] {
                     accept(result, partial: false)
                 } else { fail("未收到有效额度数据，正在重试。"); return }
+            } else if message["method"] as? String == "thread/tokenUsage/updated",
+                      let params = message["params"] as? [String: Any],
+                      let data = try? JSONSerialization.data(withJSONObject: params) {
+                onContextUsage?(ContextUsage.notification(data))
             } else if message["method"] as? String == "account/rateLimits/updated",
                       let params = message["params"] as? [String: Any] {
                 accept(params, partial: true)
@@ -130,6 +137,7 @@ public final class QuotaClient {
     public func stop() {
         retry?.cancel(); retry = nil; deadline?.cancel(); deadline = nil
         let old = process; process = nil; pendingID = nil; ready = false
+        if old != nil { onContextUsage?(nil) }
         output?.readabilityHandler = nil; output = nil
         try? input?.close(); input = nil
         buffer.removeAll(); old?.terminationHandler = nil

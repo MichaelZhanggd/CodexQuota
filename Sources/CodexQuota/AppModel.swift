@@ -3,6 +3,26 @@ import SwiftUI
 import ServiceManagement
 import QuotaCore
 
+enum PanelLayout: String, CaseIterable {
+    case sidebar, expanded, compact
+
+    var title: String {
+        switch self {
+        case .sidebar: return "侧边栏"
+        case .expanded: return "详情卡片"
+        case .compact: return "迷你条"
+        }
+    }
+
+    var size: CGSize {
+        switch self {
+        case .sidebar: return CGSize(width: 296, height: 116)
+        case .expanded: return CGSize(width: 304, height: 344)
+        case .compact: return CGSize(width: 304, height: 46)
+        }
+    }
+}
+
 final class AppModel: ObservableObject {
     @Published var snapshot: QuotaSnapshot?
     @Published var updatedAt: Date?
@@ -10,7 +30,25 @@ final class AppModel: ObservableObject {
     @Published var refreshing = false
     @Published var attachmentLabel = "等待 Codex 窗口"
     @Published var isAttached = false
-    @Published var compact: Bool { didSet { defaults.set(compact, forKey: "compact"); onLayout?() } }
+    @Published var layout: PanelLayout {
+        didSet {
+            guard layout != oldValue else { return }
+            defaults.set(layout.rawValue, forKey: "panelLayout")
+            settingsOpen = false
+            updateLocalContext()
+            onLayout?()
+        }
+    }
+    @Published var liveContext: ContextUsage?
+    @Published private var localContext: ContextUsage?
+    @Published var localContextEnabled: Bool {
+        didSet {
+            defaults.set(localContextEnabled, forKey: "localContextEnabled")
+            updateLocalContext()
+        }
+    }
+    var contextUsage: ContextUsage? { liveContext ?? localContext }
+    private var contextRequest = 0
     @Published var mode: DisplayMode { didSet { defaults.set(mode.rawValue, forKey: "mode"); onLayout?() } }
     @Published var interval: Double { didSet { defaults.set(interval, forKey: "interval"); scheduleRefresh() } }
     @Published var appearance: String { didSet { defaults.set(appearance, forKey: "appearance"); onLayout?() } }
@@ -32,8 +70,10 @@ final class AppModel: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        compact = defaults.bool(forKey: "compact")
-        mode = DisplayMode(rawValue: defaults.string(forKey: "mode") ?? "") ?? .follow
+        // Adopt the new layout once, including upgrades. Legacy positions are kept separately.
+        layout = PanelLayout(rawValue: defaults.string(forKey: "panelLayout") ?? "") ?? .sidebar
+        localContextEnabled = defaults.bool(forKey: "localContextEnabled")
+        mode = DisplayMode(rawValue: defaults.string(forKey: "mode") ?? "") ?? .always
         let saved = defaults.double(forKey: "interval")
         interval = [30, 60, 120, 300].contains(saved) ? saved : 60
         appearance = defaults.string(forKey: "appearance") ?? "system"
@@ -43,7 +83,7 @@ final class AppModel: ObservableObject {
         snapshot?.buckets.first(where: { $0.id == selectedBucketID }) ?? snapshot?.buckets.first
     }
     var colorScheme: ColorScheme? { appearance == "dark" ? .dark : (appearance == "light" ? .light : nil) }
-    var panelSize: CGSize { CGSize(width: 304, height: compact ? 46 : 344) }
+    var panelSize: CGSize { layout.size }
     func toggleAttachment() {
         switch AttachmentToggleAction.next(isAttached: isAttached) {
         case .attach: onAttach?()
@@ -61,6 +101,14 @@ final class AppModel: ObservableObject {
         }
         let client = QuotaClient(executableURL: executable)
         self.client = client
+        client.onContextUsage = { [weak self] usage in
+            guard let self else { return }
+            self.liveContext = usage
+            if usage != nil {
+                self.contextRequest += 1
+                self.localContext = nil
+            }
+        }
         client.onSnapshot = { [weak self] snapshot in
             guard let self else { return }
             self.snapshot = snapshot; self.updatedAt = Date(); self.error = nil; self.refreshing = false
@@ -83,12 +131,35 @@ final class AppModel: ObservableObject {
     }
 
     func stop() {
+        contextRequest += 1
         refreshTimer?.invalidate(); client?.stop()
         for observer in workspaceObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         workspaceObservers = []
     }
 
-    func refresh() { client?.refresh() }
+    func refresh() {
+        client?.refresh()
+        updateLocalContext()
+    }
+
+    private func updateLocalContext() {
+        contextRequest += 1
+        let request = contextRequest
+        guard localContextEnabled, liveContext == nil, layout == .sidebar else { localContext = nil; return }
+        let home = ProcessInfo.processInfo.environment["CODEX_HOME"].flatMap {
+            $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil
+        }
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
+        let sessions = home.appendingPathComponent("sessions", isDirectory: true)
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let usage = ContextUsage.latest(in: sessions)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.contextRequest == request else { return }
+                self.localContext = usage
+            }
+        }
+    }
+
     private func scheduleRefresh() {
         refreshTimer?.invalidate()
         guard client != nil else { return }

@@ -5,6 +5,13 @@ public struct QuotaWindow: Decodable, Equatable {
     public let windowDurationMins: Int?
     public let resetsAt: Double?
     public var remainingPercent: Int { Int((100 - min(100, max(0, usedPercent))).rounded(.down)) }
+    public func remainingTimeFraction(at now: Date) -> Double? {
+        guard let minutes = windowDurationMins, minutes > 0, let end = resetsAt else { return nil }
+        let left = end - now.timeIntervalSince1970
+        guard left.isFinite, left > 0 else { return nil }
+        return min(1, left / (Double(minutes) * 60))
+    }
+
     public var title: String {
         guard let minutes = windowDurationMins, minutes > 0 else { return "额度窗口" }
         if minutes == 10080 { return "每周" }

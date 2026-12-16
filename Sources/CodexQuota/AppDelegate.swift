@@ -15,7 +15,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem!
     private var attachment: Attachment?
     private var wantsAttachment = true
-    private var dragging = false
+    // The sidebar has its own placement, so switching back never destroys the old layout.
+    private var positionPrefix = ""
+    private var defaultAttachment: Attachment {
+        model.layout == .sidebar ? .centeredRight : Attachment(edge: .right, offset: 16)
+    }
+    private var dragOrigin: CGPoint?
     private var dismissed = false
     private var peekUntil = Date.distantPast
     private var observers: [NSObjectProtocol] = []
@@ -35,14 +40,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.isMovableByWindowBackground = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.delegate = self
-        panel.contentView = NSHostingView(rootView: QuotaView(model: model))
+        let host = NSHostingView(rootView: QuotaView(model: model))
+        host.sizingOptions = [] // NSPanel owns placement and dimensions across layout changes.
+        panel.contentView = host
         restoreFrame()
         model.onLayout = { [weak self] in self?.layoutPanel() }
         model.onData = { [weak self] in self?.updateStatusItem() }
         model.onAttach = { [weak self] in self?.attachToCurrent() }
         model.onDetach = { [weak self] in self?.detach() }
         model.onDismiss = { [weak self] in self?.dismissed = true; self?.panel.orderOut(nil) }
-        model.onDragStart = { [weak self] in self?.dragging = true }
+        model.onDragStart = { [weak self] in
+            guard let self else { return }
+            self.dragOrigin = self.panel.frame.origin
+        }
         model.onDragEnd = { [weak self] in self?.endDrag() }
         createStatusItem()
         tracker.onUpdate = { [weak self] in self?.updatePanel() }
@@ -67,22 +77,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func loadAttachment() {
         let defaults = UserDefaults.standard
-        wantsAttachment = defaults.object(forKey: "wantsAttachment") == nil || defaults.bool(forKey: "wantsAttachment")
-        if let data = defaults.data(forKey: "attachment") { attachment = try? JSONDecoder().decode(Attachment.self, from: data) }
-        if wantsAttachment && attachment == nil { attachment = Attachment(edge: .right, offset: 16) }
+        positionPrefix = model.layout == .sidebar ? "sidebar." : ""
+        attachment = nil
+        wantsAttachment = defaults.object(forKey: positionPrefix + "wantsAttachment") == nil || defaults.bool(forKey: positionPrefix + "wantsAttachment")
+        if let data = defaults.data(forKey: positionPrefix + "attachment") { attachment = try? JSONDecoder().decode(Attachment.self, from: data) }
+        if wantsAttachment && attachment == nil { attachment = defaultAttachment }
         model.isAttached = wantsAttachment && attachment != nil
     }
 
     private func saveAttachment() {
-        UserDefaults.standard.set(wantsAttachment, forKey: "wantsAttachment")
-        UserDefaults.standard.set(attachment.flatMap { try? JSONEncoder().encode($0) }, forKey: "attachment")
+        UserDefaults.standard.set(wantsAttachment, forKey: positionPrefix + "wantsAttachment")
+        UserDefaults.standard.set(attachment.flatMap { try? JSONEncoder().encode($0) }, forKey: positionPrefix + "attachment")
     }
 
     private func restoreFrame() {
         let screen = NSScreen.main?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
         var frame = CGRect(x: screen.maxX - model.panelSize.width - 24, y: screen.maxY - model.panelSize.height - 24,
                            width: model.panelSize.width, height: model.panelSize.height)
-        if let saved = UserDefaults.standard.string(forKey: "panelFrame") {
+        if model.layout == .sidebar { frame.origin.y = (screen.midY - frame.height / 2).rounded() }
+        if let saved = UserDefaults.standard.string(forKey: positionPrefix + "panelFrame") {
             let old = NSRectFromString(saved)
             if old.width > 0, old.origin.x.isFinite, old.origin.y.isFinite {
                 frame.origin = CGPoint(x: old.minX, y: old.maxY - frame.height)
@@ -93,15 +106,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func layoutPanel() {
         guard panel != nil else { return }
-        let old = panel.frame
-        panel.setFrame(Attachment.resized(old, to: model.panelSize, screen: WindowTracker.screen(for: old)), display: true)
+        if positionPrefix != (model.layout == .sidebar ? "sidebar." : "") {
+            UserDefaults.standard.set(NSStringFromRect(panel.frame), forKey: positionPrefix + "panelFrame")
+            saveAttachment()
+            loadAttachment()
+            restoreFrame()
+        } else {
+            let old = panel.frame
+            panel.setFrame(Attachment.resized(old, to: model.panelSize, screen: WindowTracker.screen(for: old)), display: true)
+        }
         panel.appearance = model.appearance == "dark" ? NSAppearance(named: .darkAqua) : (model.appearance == "light" ? NSAppearance(named: .aqua) : nil)
         panel.level = model.mode == .normal ? .normal : .floating
         updatePanel(); updateStatusItem()
     }
 
     private func updatePanel() {
-        guard panel != nil, !dragging else { return }
+        guard panel != nil, dragOrigin == nil else { return }
         let target = tracker.selected
         if wantsAttachment, let attachment, let target, target.visible {
             let frame = attachment.frame(target: target.frame, size: model.panelSize, screen: WindowTracker.screen(for: target.frame))
@@ -113,7 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         else if !wantsAttachment { label = "自由位置" }
         else { label = target?.visible == true ? "已吸附" : "窗口已收起" }
         if model.attachmentLabel != label { model.attachmentLabel = label }
-        let interacting = model.settingsOpen && target?.visible == true
+        let interacting = model.settingsOpen
         let show = !dismissed && (model.mode.shouldShow(targetVisible: target?.visible == true, targetActive: tracker.active) || Date() < peekUntil || interacting)
         if show {
             if !panel.isVisible { panel.orderFrontRegardless() }
@@ -121,6 +141,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func endDrag() {
+        // A simple click must not replace the centered dock with a fixed offset.
+        guard let origin = dragOrigin, panel.frame.origin != origin else { dragOrigin = nil; return }
         dismissed = false
         tracker.poll()
         let match = tracker.windows.filter(\.visible).compactMap { window -> (CodexWindow, Attachment, CGFloat)? in
@@ -132,17 +154,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             attachment = match.1; wantsAttachment = true; tracker.select(match.0)
         } else { attachment = nil; wantsAttachment = false }
         model.isAttached = wantsAttachment
-        dragging = false
+        dragOrigin = nil
         saveAttachment()
         panel.setFrame(Attachment.fit(panel.frame, in: WindowTracker.screen(for: panel.frame)), display: true)
-        UserDefaults.standard.set(NSStringFromRect(panel.frame), forKey: "panelFrame")
+        UserDefaults.standard.set(NSStringFromRect(panel.frame), forKey: positionPrefix + "panelFrame")
         updatePanel()
     }
 
     private func attachToCurrent() {
         tracker.poll()
         guard let target = tracker.windows.first(where: \.visible) ?? tracker.windows.first else { return }
-        attachment = Attachment(edge: .right, offset: 16); wantsAttachment = true
+        attachment = defaultAttachment; wantsAttachment = true
         model.isAttached = true
         tracker.select(target); saveAttachment(); updatePanel()
     }
@@ -153,7 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             panel.setFrame(attachment.detachedFrame(from: panel.frame, target: target.frame, screen: screen), display: true)
         }
         wantsAttachment = false; attachment = nil; model.isAttached = false
-        UserDefaults.standard.set(NSStringFromRect(panel.frame), forKey: "panelFrame")
+        UserDefaults.standard.set(NSStringFromRect(panel.frame), forKey: positionPrefix + "panelFrame")
         saveAttachment(); updatePanel()
     }
 
@@ -172,12 +194,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         statusItem.button?.imagePosition = .imageLeading
         statusItem.button?.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
         statusItem.button?.title = " \(value.map { "\($0)%" } ?? "—")\(model.isStale() ? " ·" : "")"
-        statusItem.button?.toolTip = "Codex 剩余额度 · 点击展开 · 右键设置"
+        statusItem.button?.toolTip = "Codex 剩余额度 · 点击显示 · 右键切换布局与模式"
     }
 
     @objc private func statusClick(_ sender: NSStatusBarButton) {
         if NSApp.currentEvent?.type == .rightMouseUp {
             let menu = NSMenu()
+            for layout in PanelLayout.allCases {
+                let item = NSMenuItem(title: layout.title, action: #selector(selectLayout(_:)), keyEquivalent: "")
+                item.target = self; item.representedObject = layout.rawValue
+                item.state = model.layout == layout ? .on : .off
+                menu.addItem(item)
+            }
+            menu.addItem(.separator())
             for mode in DisplayMode.allCases {
                 let item = NSMenuItem(title: mode.title, action: #selector(selectMode(_:)), keyEquivalent: "")
                 item.target = self; item.representedObject = mode.rawValue; item.state = model.mode == mode ? .on : .off
@@ -190,6 +219,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } else { reveal() }
     }
 
+    @objc private func selectLayout(_ sender: NSMenuItem) {
+        if let raw = sender.representedObject as? String, let layout = PanelLayout(rawValue: raw) {
+            model.layout = layout
+            reveal()
+        }
+    }
     @objc private func selectMode(_ sender: NSMenuItem) {
         if let raw = sender.representedObject as? String, let mode = DisplayMode(rawValue: raw) { model.mode = mode; reveal() }
     }
@@ -205,7 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         reveal(); return true
     }
     func applicationWillTerminate(_ notification: Notification) {
-        if let panel { UserDefaults.standard.set(NSStringFromRect(panel.frame), forKey: "panelFrame") }
+        if let panel { UserDefaults.standard.set(NSStringFromRect(panel.frame), forKey: positionPrefix + "panelFrame") }
         model.stop(); tracker.stop()
         for observer in observers {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
