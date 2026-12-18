@@ -99,7 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func applyDisplayPreferences() {
-        panel.appearance = model.appearance == "dark" ? NSAppearance(named: .darkAqua) : (model.appearance == "light" ? NSAppearance(named: .aqua) : nil)
+        panel.appearance = model.theme.appearance
         panel.level = model.mode == .normal ? .normal : .floating
         updatePanel(); updateStatusItem()
     }
@@ -146,9 +146,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func attachToCurrent() {
+        let currentFrame = panel.frame
         tracker.poll()
         guard let target = tracker.windows.first(where: \.visible) ?? tracker.windows.first else { return }
-        attachment = .centeredRight; wantsAttachment = true
+        attachment = Attachment.reattach(panel: currentFrame, target: target.frame,
+                                         screen: WindowTracker.screen(for: target.frame))
+        wantsAttachment = true
         model.isAttached = true
         tracker.select(target); saveAttachment(); updatePanel()
     }

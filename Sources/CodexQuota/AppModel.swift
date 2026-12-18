@@ -3,6 +3,34 @@ import SwiftUI
 import ServiceManagement
 import QuotaCore
 
+enum PanelTheme: String, CaseIterable {
+    case system, light, dark
+
+    var title: String {
+        switch self {
+        case .system: return "跟随系统"
+        case .light: return "浅色"
+        case .dark: return "深色"
+        }
+    }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+
+    var appearance: NSAppearance? {
+        switch self {
+        case .system: return nil
+        case .light: return NSAppearance(named: .aqua)
+        case .dark: return NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
 final class AppModel: ObservableObject {
     @Published var snapshot: QuotaSnapshot?
     @Published var updatedAt: Date?
@@ -22,7 +50,12 @@ final class AppModel: ObservableObject {
     private var contextRequest = 0
     @Published var mode: DisplayMode { didSet { defaults.set(mode.rawValue, forKey: "mode"); onDisplayPreferencesChange?() } }
     @Published var interval: Double { didSet { defaults.set(interval, forKey: "interval"); scheduleRefresh() } }
-    @Published var appearance: String { didSet { defaults.set(appearance, forKey: "appearance"); onDisplayPreferencesChange?() } }
+    @Published var theme: PanelTheme {
+        didSet {
+            defaults.set(theme.rawValue, forKey: "appearance")
+            onDisplayPreferencesChange?()
+        }
+    }
     @Published var selectedBucketID = "codex" { didSet { onData?() } }
     @Published var loginEnabled = false
     @Published var loginMessage: String?
@@ -45,13 +78,12 @@ final class AppModel: ObservableObject {
         mode = DisplayMode(rawValue: defaults.string(forKey: "mode") ?? "") ?? .always
         let saved = defaults.double(forKey: "interval")
         interval = [30, 60, 120, 300].contains(saved) ? saved : 60
-        appearance = defaults.string(forKey: "appearance") ?? "system"
+        theme = defaults.string(forKey: "appearance").flatMap(PanelTheme.init(rawValue:)) ?? .system
     }
 
     var bucket: QuotaBucket? {
         snapshot?.buckets.first(where: { $0.id == selectedBucketID }) ?? snapshot?.buckets.first
     }
-    var colorScheme: ColorScheme? { appearance == "dark" ? .dark : (appearance == "light" ? .light : nil) }
     func toggleAttachment() {
         switch AttachmentToggleAction.next(isAttached: isAttached) {
         case .attach: onAttach?()

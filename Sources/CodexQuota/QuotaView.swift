@@ -8,7 +8,7 @@ struct QuotaView: View {
 
     var body: some View {
         SidebarView(model: model)
-            .popover(isPresented: $model.settingsOpen, arrowEdge: .leading) { settings }
+            .popover(isPresented: $model.settingsOpen, arrowEdge: .leading) { QuotaSettingsView(model: model) }
             .contextMenu {
                 Button("组件设置…") { model.settingsOpen = true }
                 Button("立即刷新") { model.refresh() }
@@ -18,7 +18,7 @@ struct QuotaView: View {
                 Divider()
                 Button("收起到菜单栏") { model.onDismiss?() }
             }
-            .preferredColorScheme(model.colorScheme)
+            .preferredColorScheme(model.theme.colorScheme)
     }
 
     @ViewBuilder private var modeMenu: some View {
@@ -27,9 +27,25 @@ struct QuotaView: View {
         }
     }
 
-    private var settings: some View {
+}
+
+struct QuotaSettingsView: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack { Text("组件设置").font(.system(size: 14, weight: .semibold)); Spacer(); Button("完成") { model.settingsOpen = false }.buttonStyle(.plain) }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("主题").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                Picker("主题", selection: $model.theme) {
+                    ForEach(PanelTheme.allCases, id: \.self) { theme in
+                        Text(theme.title).tag(theme)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+            }
+            Divider()
             Toggle("读取最近本地会话的上下文", isOn: $model.localContextEnabled)
                 .toggleStyle(.switch).controlSize(.small)
             Text("仅在缺少实时读数时用作补充。开启后，在本机检查最近更新的会话日志末尾，提取用量，不保存或上传。可能与前台会话不同。")
@@ -48,6 +64,7 @@ struct QuotaView: View {
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("吸附当前 Codex") { model.onAttach?() }
+                    .help("按浮窗当前位置吸附到最近边缘")
                 Button(model.isAttached ? "解除吸附" : "已解除吸附") { model.onDetach?() }
                     .disabled(!model.isAttached)
             }.controlSize(.small)
@@ -60,9 +77,6 @@ struct QuotaView: View {
             Divider()
             Picker("自动刷新", selection: $model.interval) {
                 Text("30 秒").tag(30.0); Text("1 分钟").tag(60.0); Text("2 分钟").tag(120.0); Text("5 分钟").tag(300.0)
-            }
-            Picker("外观", selection: $model.appearance) {
-                Text("跟随系统").tag("system"); Text("浅色").tag("light"); Text("深色").tag("dark")
             }
             Toggle("登录后自动启动", isOn: Binding(get: { model.loginEnabled }, set: { model.setLogin($0) }))
                 .toggleStyle(.switch).controlSize(.small)
@@ -77,6 +91,10 @@ struct QuotaView: View {
                 Spacer()
                 Button("退出") { NSApp.terminate(nil) }
             }.buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.secondary)
-        }.padding(20).frame(width: 300).onAppear { model.updateLoginStatus() }
+        }
+        .padding(20)
+        .frame(width: 300)
+        .preferredColorScheme(model.theme.colorScheme)
+        .onAppear { model.updateLoginStatus() }
     }
 }

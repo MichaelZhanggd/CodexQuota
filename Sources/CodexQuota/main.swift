@@ -45,25 +45,37 @@ if let index = args.firstIndex(of: "--render-previews"), args.count > index + 1 
     // Preview fixtures only. This path never runs during normal app startup.
     let now = Date().timeIntervalSince1970
     model.updatedAt = Date(); model.attachmentLabel = "已吸附"
-    for (name, dark, primaryUsed, secondaryUsed) in [
-        ("sidebar-light", false, 26, 14),
-        ("sidebar-dark", true, 26, 14),
-        ("sidebar-empty", false, 0, 0),
-        ("sidebar-warning", false, 91, 100),
-        ("sidebar-stale", true, 71, 81),
-        ("sidebar-full", true, 0, 0)
+    model.theme = .system
+    guard AppModel(defaults: defaults).theme == .system, model.theme.appearance == nil else {
+        fputs("Cannot restore system theme\n", stderr); exit(1)
+    }
+    for (name, theme, primaryUsed, secondaryUsed) in [
+        ("sidebar-light", PanelTheme.light, 26, 14),
+        ("sidebar-dark", .dark, 26, 14),
+        ("sidebar-empty", .light, 0, 0),
+        ("sidebar-warning", .light, 91, 100),
+        ("sidebar-stale", .dark, 71, 81),
+        ("sidebar-full", .dark, 0, 0),
+        ("settings-light", .light, 26, 14),
+        ("settings-dark", .dark, 26, 14)
     ] {
+        let settings = name.hasPrefix("settings-")
         let reset = now + 2880
         let weeklyReset = now + 568512
         model.snapshot = try QuotaSnapshot.decode(Data("{\"rateLimits\":{\"planType\":\"plus\",\"primary\":{\"usedPercent\":\(primaryUsed),\"windowDurationMins\":300,\"resetsAt\":\(reset)},\"secondary\":{\"usedPercent\":\(secondaryUsed),\"windowDurationMins\":10080,\"resetsAt\":\(weeklyReset)}},\"rateLimitResetCredits\":{\"availableCount\":2}}".utf8))
         if name == "sidebar-empty" { model.snapshot = nil }
         model.liveContext = name != "sidebar-empty" ? ContextUsage(used: 145000, capacity: 475000) : nil
         model.error = name == "sidebar-stale" ? "预览：连接已中断" : nil
-        model.appearance = dark ? "dark" : "light"
+        model.theme = theme
+        guard AppModel(defaults: defaults).theme == theme else {
+            fputs("Cannot restore selected theme\n", stderr); exit(1)
+        }
         model.isAttached = true
-        let view = QuotaView(model: model).environment(\.colorScheme, dark ? .dark : .light)
-        let host = NSHostingView(rootView: view)
-        host.frame = CGRect(origin: .zero, size: SidebarView.panelSize)
+        let host = NSHostingView(rootView: Group {
+            if settings { QuotaSettingsView(model: model).background(Color(nsColor: .windowBackgroundColor)) }
+            else { QuotaView(model: model) }
+        })
+        host.frame = CGRect(origin: .zero, size: settings ? host.fittingSize : SidebarView.panelSize)
         host.sizingOptions = []
         let window = QuotaPanel(contentRect: host.frame, styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
@@ -71,7 +83,7 @@ if let index = args.firstIndex(of: "--render-previews"), args.count > index + 1 
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = false
-        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.appearance = model.theme.appearance
         window.contentView = host
         window.setFrameOrigin(CGPoint(x: -20000, y: -20000))
         window.orderFrontRegardless()
@@ -81,11 +93,15 @@ if let index = args.firstIndex(of: "--render-previews"), args.count > index + 1 
             (view.toolTip?.contains("剩余") == true ? 1 : 0)
                 + view.subviews.reduce(0) { $0 + quotaTooltipCount($1) }
         }
-        guard quotaTooltipCount(host) >= 2 else {
+        guard settings || quotaTooltipCount(host) >= 2 else {
             fputs("Missing native quota tooltips\n", stderr); exit(1)
         }
-        guard host.bounds.size == SidebarView.panelSize else {
+        guard settings || host.bounds.size == SidebarView.panelSize else {
             fputs("Unexpected sidebar size\n", stderr); exit(1)
+        }
+        let actualTheme = window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])
+        guard actualTheme == (theme == .dark ? .darkAqua : .aqua) else {
+            fputs("Selected theme did not reach the window\n", stderr); exit(1)
         }
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { exit(1) }
         host.cacheDisplay(in: host.bounds, to: rep)

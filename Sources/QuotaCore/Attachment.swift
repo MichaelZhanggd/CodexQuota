@@ -57,6 +57,29 @@ public struct Attachment: Codable, Equatable {
         guard let best = candidates.min(by: { $0.0 < $1.0 }), best.0 <= threshold else { return nil }
         return best.1
     }
+
+    /// Explicit reattachment uses the closest usable edge, even outside the drag snap threshold.
+    public static func reattach(panel: CGRect, target: CGRect, screen: CGRect) -> Self {
+        // Preserve the parallel position when it overlaps an edge. For diagonal
+        // placement, project to the end of the edge rather than its extension.
+        let y = min(target.maxY - 1, max(target.minY - panel.height + 1, panel.minY))
+        let x = min(target.maxX - 1, max(target.minX - panel.width + 1, panel.minX))
+        let verticalOffset = target.maxY - y - panel.height
+        let horizontalOffset = x - target.minX
+        let right = Self(edge: .right, offset: verticalOffset)
+        let candidates = [
+            right,
+            Self(edge: .left, offset: verticalOffset),
+            Self(edge: .top, offset: horizontalOffset),
+            Self(edge: .bottom, offset: horizontalOffset)
+        ]
+        func movement(_ candidate: Self) -> CGFloat {
+            let anchored = candidate.frame(target: target, size: panel.size, screen: screen)
+            return hypot(anchored.minX - panel.minX, anchored.minY - panel.minY)
+        }
+        return candidates.min { movement($0) < movement($1) } ?? right
+    }
+
     public func frame(target: CGRect, size: CGSize, screen: CGRect) -> CGRect {
         var origin: CGPoint
         switch edge {

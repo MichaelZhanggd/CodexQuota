@@ -16,6 +16,43 @@ final class SidebarTests: XCTestCase {
             .frame(target: normal, size: size, screen: screen).maxY, 684)
     }
 
+    func testReattachKeepsDraggedHeightAndFollowsWindow() {
+        let screen = CGRect(x: 0, y: 0, width: 1800, height: 1000)
+        let target = CGRect(x: 500, y: 160, width: 800, height: 600)
+        let dragged = CGRect(x: 1350, y: 242, width: 296, height: 116)
+        let attachment = Attachment.reattach(panel: dragged, target: target, screen: screen)
+        XCTAssertEqual(attachment.edge, .right)
+        XCTAssertEqual(attachment.frame(target: target, size: dragged.size, screen: screen),
+                       CGRect(x: 1308, y: 242, width: 296, height: 116))
+        XCTAssertEqual(attachment.frame(target: target.offsetBy(dx: 40, dy: 60), size: dragged.size, screen: screen),
+                       CGRect(x: 1348, y: 302, width: 296, height: 116))
+    }
+
+    func testReattachKeepsSideAndHorizontalOffset() throws {
+        let screen = CGRect(x: 0, y: 0, width: 1800, height: 1000)
+        let target = CGRect(x: 500, y: 240, width: 800, height: 500)
+        let left = CGRect(x: 150, y: 550, width: 296, height: 116)
+        let leftAttachment = Attachment.reattach(panel: left, target: target, screen: screen)
+        XCTAssertEqual(leftAttachment.edge, .left)
+        XCTAssertEqual(leftAttachment.frame(target: target, size: left.size, screen: screen).origin, CGPoint(x: 196, y: 550))
+        let top = CGRect(x: 600, y: 779, width: 296, height: 116)
+        let topAttachment = Attachment.reattach(panel: top, target: target, screen: screen)
+        XCTAssertEqual(topAttachment.edge, .top)
+        let restored = try JSONDecoder().decode(Attachment.self, from: JSONEncoder().encode(topAttachment))
+        XCTAssertEqual(restored.frame(target: target, size: top.size, screen: screen).origin, CGPoint(x: 600, y: 748))
+    }
+
+    func testReattachOnDisplayEdgeUsesInnerDockAndKeepsOffset() {
+        let screen = CGRect(x: -1600, y: 0, width: 1600, height: 1000)
+        let target = CGRect(x: -1500, y: 100, width: 1500, height: 800)
+        let dragged = CGRect(x: -315, y: 202, width: 296, height: 116)
+        let attachment = Attachment.reattach(panel: dragged, target: target, screen: screen)
+        XCTAssertEqual(attachment.edge, .right)
+        let frame = attachment.frame(target: target, size: dragged.size, screen: screen)
+        XCTAssertTrue(screen.contains(frame))
+        XCTAssertEqual(frame.origin, CGPoint(x: -304, y: 202))
+    }
+
     func testTimeMarkerIsSeparateFromRemainingQuotaAndExpires() throws {
         let window = try JSONDecoder().decode(QuotaWindow.self, from: Data(
             #"{"usedPercent":26,"windowDurationMins":300,"resetsAt":10000}"#.utf8))

@@ -59,7 +59,7 @@ public final class QuotaClient {
         }
         do { try p.run() } catch { fail("无法启动 Codex，请检查桌面应用是否已安装。") ; return }
         armTimeout()
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.1.0"
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.1.1"
         let clientInfo = ["name": "codex_quota", "title": "Codex Quota", "version": version]
         send(["id": 1, "method": "initialize", "params": ["clientInfo": clientInfo]])
     }
