@@ -3,8 +3,10 @@ import SwiftUI
 import QuotaCore
 
 /// The panel deliberately has no title bar. Drag either quota row; the context
-/// row opens settings and the status item remains available in every layout.
+/// row opens settings.
 struct SidebarView: View {
+    static let panelSize = CGSize(width: 296, height: 116)
+
     @ObservedObject var model: AppModel
     @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
@@ -30,7 +32,7 @@ struct SidebarView: View {
         }
         .font(.system(size: 12, weight: .regular, design: .monospaced))
         .lineLimit(1)
-        .frame(width: PanelLayout.sidebar.size.width, height: PanelLayout.sidebar.size.height)
+        .frame(width: Self.panelSize.width, height: Self.panelSize.height)
         .background(surface)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay {
@@ -116,5 +118,25 @@ struct SidebarView: View {
         }
         .frame(height: 10)
         .accessibilityHidden(true)
+    }
+}
+
+private struct DragHandle: NSViewRepresentable {
+    let start: () -> Void
+    let end: () -> Void
+    let tooltip: String
+    func makeNSView(context: Context) -> Handle { let view = Handle(); view.start = start; view.end = end; view.toolTip = tooltip; return view }
+    func updateNSView(_ nsView: Handle, context: Context) {
+        nsView.start = start; nsView.end = end
+        if nsView.toolTip != tooltip { nsView.toolTip = tooltip }
+    }
+    final class Handle: NSView {
+        var start: (() -> Void)?
+        var end: (() -> Void)?
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+        override func mouseDown(with event: NSEvent) {
+            start?(); NSCursor.closedHand.push(); window?.performDrag(with: event); NSCursor.pop(); end?()
+        }
     }
 }

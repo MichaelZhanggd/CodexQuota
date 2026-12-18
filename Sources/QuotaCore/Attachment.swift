@@ -81,9 +81,6 @@ public struct Attachment: Codable, Equatable {
                y: max(screen.minY, min(rect.minY, screen.maxY - rect.height)),
                width: rect.width, height: rect.height)
     }
-    public static func resized(_ rect: CGRect, to size: CGSize, screen: CGRect) -> CGRect {
-        fit(CGRect(x: rect.minX, y: rect.maxY - size.height, width: size.width, height: size.height), in: screen)
-    }
     public func detachedFrame(from panel: CGRect, target: CGRect, screen: CGRect) -> CGRect {
         var result = panel
         var nearby: Attachment? = self

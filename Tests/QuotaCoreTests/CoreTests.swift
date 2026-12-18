@@ -78,12 +78,6 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Attachment.fit(CGRect(x: 1800, y: -100, width: 300, height: 300), in: CGRect(x: 0, y: 0, width: 1920, height: 1080)), CGRect(x: 1620, y: 0, width: 300, height: 300))
     }
 
-    func testExpandingMiniAtBottomRightKeepsWholeCardVisible() {
-        let mini = CGRect(x: 1656, y: 0, width: 264, height: 64)
-        let result = Attachment.resized(mini, to: CGSize(width: 304, height: 344), screen: CGRect(x: 0, y: 0, width: 1920, height: 1080))
-        XCTAssertEqual(result, CGRect(x: 1616, y: 0, width: 304, height: 344))
-    }
-
     func testFourInteriorEdgesRemainAttachedWhenOutsideDoesNotFit() {
         let screen = CGRect(x: 0, y: 0, width: 1000, height: 800)
         let target = screen

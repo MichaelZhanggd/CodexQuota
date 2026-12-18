@@ -42,7 +42,7 @@ func panelVisible() -> Bool {
         guard (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == app.processIdentifier,
               let bounds = window[kCGWindowBounds as String] as? [String: Any],
               let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return false }
-        return rect.width >= 250 && rect.width <= 310 && rect.height >= 40 && rect.height <= 350
+        return abs(rect.width - 296) <= 1 && abs(rect.height - 116) <= 1
     }
 }
 
@@ -65,8 +65,10 @@ func runChecks() throws {
     }
     for mode in ["follow", "always"] {
         stopQuota()
-        defaults.set(mode, forKey: "mode"); defaults.set(false, forKey: "compact")
-        defaults.set(true, forKey: "wantsAttachment"); defaults.synchronize()
+        defaults.set(mode, forKey: "mode")
+        defaults.set(true, forKey: "sidebar.wantsAttachment")
+        defaults.removeObject(forKey: "sidebar.attachment")
+        defaults.synchronize()
         codex.unhide(); codex.activate(options: [])
         try launchQuota(background: true)
         try require(waitUntil { panelVisible() }, "\(mode): visible when Codex is foreground")

@@ -45,36 +45,25 @@ if let index = args.firstIndex(of: "--render-previews"), args.count > index + 1 
     // Preview fixtures only. This path never runs during normal app startup.
     let now = Date().timeIntervalSince1970
     model.updatedAt = Date(); model.attachmentLabel = "已吸附"
-    for (name, dark, compact, attached, primaryUsed, secondaryUsed) in [
-        ("sidebar-light", false, false, true, 26, 14),
-        ("sidebar-dark", true, false, true, 26, 14),
-        ("sidebar-empty", false, false, true, 0, 0),
-        ("sidebar-warning", false, false, true, 91, 100),
-        ("sidebar-stale", true, false, true, 71, 81),
-        ("sidebar-full", true, false, true, 0, 0),
-        ("light", false, false, false, 20, 7),
-        ("dark", true, false, false, 20, 7),
-        ("compact-detached", true, true, false, 20, 7),
-        ("compact-attached", true, true, true, 20, 7),
-        ("compact-light", false, true, true, 20, 7),
-        ("compact-warning-dark", true, true, true, 71, 81),
-        ("compact-warning-light", false, true, true, 71, 81),
-        ("compact-threshold", true, true, true, 70, 80),
-        ("compact-weekly-warning", true, true, true, 70, 81)
+    for (name, dark, primaryUsed, secondaryUsed) in [
+        ("sidebar-light", false, 26, 14),
+        ("sidebar-dark", true, 26, 14),
+        ("sidebar-empty", false, 0, 0),
+        ("sidebar-warning", false, 91, 100),
+        ("sidebar-stale", true, 71, 81),
+        ("sidebar-full", true, 0, 0)
     ] {
-        let sidebar = name.hasPrefix("sidebar-")
-        let reset = now + (sidebar ? 2880 : 10860)
-        let weeklyReset = sidebar ? now + 568512 : reset + 500000
+        let reset = now + 2880
+        let weeklyReset = now + 568512
         model.snapshot = try QuotaSnapshot.decode(Data("{\"rateLimits\":{\"planType\":\"plus\",\"primary\":{\"usedPercent\":\(primaryUsed),\"windowDurationMins\":300,\"resetsAt\":\(reset)},\"secondary\":{\"usedPercent\":\(secondaryUsed),\"windowDurationMins\":10080,\"resetsAt\":\(weeklyReset)}},\"rateLimitResetCredits\":{\"availableCount\":2}}".utf8))
         if name == "sidebar-empty" { model.snapshot = nil }
-        model.liveContext = sidebar && name != "sidebar-empty" ? ContextUsage(used: 145000, capacity: 475000) : nil
+        model.liveContext = name != "sidebar-empty" ? ContextUsage(used: 145000, capacity: 475000) : nil
         model.error = name == "sidebar-stale" ? "预览：连接已中断" : nil
-        model.layout = sidebar ? .sidebar : (compact ? .compact : .expanded)
         model.appearance = dark ? "dark" : "light"
-        model.isAttached = attached
+        model.isAttached = true
         let view = QuotaView(model: model).environment(\.colorScheme, dark ? .dark : .light)
         let host = NSHostingView(rootView: view)
-        host.frame = CGRect(origin: .zero, size: model.panelSize)
+        host.frame = CGRect(origin: .zero, size: SidebarView.panelSize)
         host.sizingOptions = []
         let window = QuotaPanel(contentRect: host.frame, styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
@@ -88,17 +77,15 @@ if let index = args.firstIndex(of: "--render-previews"), args.count > index + 1 
         window.orderFrontRegardless()
         try await Task.sleep(nanoseconds: 200_000_000)
         host.layoutSubtreeIfNeeded(); window.displayIfNeeded()
-        if compact || sidebar {
-            @MainActor func quotaTooltipCount(_ view: NSView) -> Int {
-                (view.toolTip?.contains(sidebar ? "剩余" : "重置") == true ? 1 : 0)
-                    + view.subviews.reduce(0) { $0 + quotaTooltipCount($1) }
-            }
-            guard quotaTooltipCount(host) >= 2 else {
-                fputs("Missing native quota tooltips\n", stderr); exit(1)
-            }
+        @MainActor func quotaTooltipCount(_ view: NSView) -> Int {
+            (view.toolTip?.contains("剩余") == true ? 1 : 0)
+                + view.subviews.reduce(0) { $0 + quotaTooltipCount($1) }
         }
-        guard host.bounds.size == model.panelSize else {
-            fputs("Preview panel size does not match layout\n", stderr); exit(1)
+        guard quotaTooltipCount(host) >= 2 else {
+            fputs("Missing native quota tooltips\n", stderr); exit(1)
+        }
+        guard host.bounds.size == SidebarView.panelSize else {
+            fputs("Unexpected sidebar size\n", stderr); exit(1)
         }
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { exit(1) }
         host.cacheDisplay(in: host.bounds, to: rep)

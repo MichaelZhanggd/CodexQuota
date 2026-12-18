@@ -3,26 +3,6 @@ import SwiftUI
 import ServiceManagement
 import QuotaCore
 
-enum PanelLayout: String, CaseIterable {
-    case sidebar, expanded, compact
-
-    var title: String {
-        switch self {
-        case .sidebar: return "侧边栏"
-        case .expanded: return "详情卡片"
-        case .compact: return "迷你条"
-        }
-    }
-
-    var size: CGSize {
-        switch self {
-        case .sidebar: return CGSize(width: 296, height: 116)
-        case .expanded: return CGSize(width: 304, height: 344)
-        case .compact: return CGSize(width: 304, height: 46)
-        }
-    }
-}
-
 final class AppModel: ObservableObject {
     @Published var snapshot: QuotaSnapshot?
     @Published var updatedAt: Date?
@@ -30,15 +10,6 @@ final class AppModel: ObservableObject {
     @Published var refreshing = false
     @Published var attachmentLabel = "等待 Codex 窗口"
     @Published var isAttached = false
-    @Published var layout: PanelLayout {
-        didSet {
-            guard layout != oldValue else { return }
-            defaults.set(layout.rawValue, forKey: "panelLayout")
-            settingsOpen = false
-            updateLocalContext()
-            onLayout?()
-        }
-    }
     @Published var liveContext: ContextUsage?
     @Published private var localContext: ContextUsage?
     @Published var localContextEnabled: Bool {
@@ -49,14 +20,14 @@ final class AppModel: ObservableObject {
     }
     var contextUsage: ContextUsage? { liveContext ?? localContext }
     private var contextRequest = 0
-    @Published var mode: DisplayMode { didSet { defaults.set(mode.rawValue, forKey: "mode"); onLayout?() } }
+    @Published var mode: DisplayMode { didSet { defaults.set(mode.rawValue, forKey: "mode"); onDisplayPreferencesChange?() } }
     @Published var interval: Double { didSet { defaults.set(interval, forKey: "interval"); scheduleRefresh() } }
-    @Published var appearance: String { didSet { defaults.set(appearance, forKey: "appearance"); onLayout?() } }
+    @Published var appearance: String { didSet { defaults.set(appearance, forKey: "appearance"); onDisplayPreferencesChange?() } }
     @Published var selectedBucketID = "codex" { didSet { onData?() } }
     @Published var loginEnabled = false
     @Published var loginMessage: String?
     @Published var settingsOpen = false
-    var onLayout: (() -> Void)?
+    var onDisplayPreferencesChange: (() -> Void)?
     var onData: (() -> Void)?
     var onAttach: (() -> Void)?
     var onDetach: (() -> Void)?
@@ -70,8 +41,6 @@ final class AppModel: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        // Adopt the new layout once, including upgrades. Legacy positions are kept separately.
-        layout = PanelLayout(rawValue: defaults.string(forKey: "panelLayout") ?? "") ?? .sidebar
         localContextEnabled = defaults.bool(forKey: "localContextEnabled")
         mode = DisplayMode(rawValue: defaults.string(forKey: "mode") ?? "") ?? .always
         let saved = defaults.double(forKey: "interval")
@@ -83,7 +52,6 @@ final class AppModel: ObservableObject {
         snapshot?.buckets.first(where: { $0.id == selectedBucketID }) ?? snapshot?.buckets.first
     }
     var colorScheme: ColorScheme? { appearance == "dark" ? .dark : (appearance == "light" ? .light : nil) }
-    var panelSize: CGSize { layout.size }
     func toggleAttachment() {
         switch AttachmentToggleAction.next(isAttached: isAttached) {
         case .attach: onAttach?()
@@ -145,7 +113,7 @@ final class AppModel: ObservableObject {
     private func updateLocalContext() {
         contextRequest += 1
         let request = contextRequest
-        guard localContextEnabled, liveContext == nil, layout == .sidebar else { localContext = nil; return }
+        guard localContextEnabled, liveContext == nil else { localContext = nil; return }
         let home = ProcessInfo.processInfo.environment["CODEX_HOME"].flatMap {
             $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil
         }
