@@ -6,4 +6,4 @@
 
 当前：feat/quota-interaction-polish，第 2 轮 PM / QA 通过开发分支交付门禁；远端同名分支提交经核对后，即进入本地 AI 验收阶段。优化位置模式下拉、左右吸附下偏且锚点非累积、锁定横摇/减弱动态反馈、Session/Weekly 单击重置详情；产品验收提交 8373aca。32 项 XCTest、双架构构建/签名、12 份合成预览通过。实机焦点/关闭、多屏、VoiceOver、减弱动态、Intel/macOS 13 见 tasks/quota-interaction-polish/qa.md。保留任务目录待合 main 时清理；不合 main、不替换已安装 App、不增加常驻第四行或额外服务。暂无 P1/P2。
 
-新需求（进行中）：`feat/inline-reset-drawer` 基于远端旧开发分支 `7ceaa74`；改从同一面板行内向上展开重置抽屉，保持底部行及基准锚点，退出/焦点/手势关闭，旧持久化与倒计时逻辑不变。验收见 tasks/inline-reset-drawer/pm.md；仅为本次临时展开，高度不污染基准三行尺寸。旧开发分支及历史任务文档保留未合 main；不替换已安装 App。
+新需求：`feat/inline-reset-drawer` 基于远端旧开发分支 `7ceaa74`，第 2 轮 QA/PM 通过开发分支门禁，产品验收提交 `8a8696d`，远端同名分支 SHA 核对一致后，即进入本地 AI 验收阶段。行内重置抽屉向上展开至 188pt，收起精确回到 116pt 基准；单选、外部/失焦关闭、原位置拖动与持久化保留；右键捕获屏幕点后折叠显示原生菜单。38 项 XCTest、双架构构建/签名、15 份原生合成预览、事件/菜单动作通过。真实桌面焦点与跨进程关闭、系统菜单追踪、动画/减少动态、VoiceOver、多屏/Intel/macOS13 等待本地 AI 验收，清单见 tasks/inline-reset-drawer/qa.md。此前两分支任务文档保留至合 main；不推旧分支、不合 main 或替换已安装 App。暂无新增 P1/P2。

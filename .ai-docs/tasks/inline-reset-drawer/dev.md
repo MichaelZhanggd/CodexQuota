@@ -24,4 +24,7 @@
 - 同面板右键与 Control-click 交由 QuotaPanel.sendEvent 捕获，先将原始点转换成屏幕坐标、消费此次事件，不向变更后的窗口转发旧坐标。在 PanelContextMenu 中收起抽屉，然后在已保存的屏幕位置弹出 NSMenu；替换原 SwiftUI contextMenu，同菜单项与动作、附着可用状态、显示模式标记均保留；提供额度行 AX ShowMenu 动作。
 - 监视器路由同面板内的上下文点击不提前折叠，外部（包括其他本地窗口）右键则收起并不拦截原输入，local Esc 保持仅收到时消费；无新增全局键盘权限。
 - 离屏合成测试以实际 NSHostingView 命中展开的 Session、Weekly（两点 y > 116），经过生产 local 路由、QuotaPanel.sendEvent 和实际 native menu 构造，确认入口在折叠前有效、回 B 且菜单用原 screen point。实际 NSMenu 项及可用状态也检查；Control-click 抽屉、外部原事件透传、收起态、AX ShowMenu 均通过。只将实际菜单 popup 调用替换为合成记录器，避免向真实桌面造成干扰，因此真实系统菜单追踪/焦点仍待本地检查。
-- 38 个 XCTest 0 failures；双架构 release、codesign/lipo、15 个原生离屏预览和两组合成入口通过。输出 `PASS: expanded Session/Weekly native right-click menu, Control-click drawer, external pass-through, collapsed and AX menu` 及原抽屉测试 PASS。未触及真实账户、安装版及系统设置。待 QA 第 2 轮复检；不推送、不安装、不合 main。
+- 38 个 XCTest 0 failures；双架构 release、codesign/lipo、15 个原生离屏预览和两组合成入口通过。输出 `PASS: expanded Session/Weekly native right-click menu, Control-click drawer, external pass-through, collapsed and AX menu` 及原抽屉测试 PASS。未触及真实账户、安装版及系统设置。第 2 轮 QA 和 PM 终验均通过（见同目录 qa.md 与 pm.md），可进入开发分支交付门禁。不合 main。
+
+## 分支交付
+保留新旧需求文档。执行 `git push -u origin feat/inline-reset-drawer`，核对 `git ls-remote origin refs/heads/feat/inline-reset-drawer` 与本地 HEAD 一致才记完成。真实系统菜单追踪、跨应用点击与焦点、动画与减少动态、实际多屏/缩放、VoiceOver、Intel/macOS 13 的本地 AI 验收按 QA 清单继续。

@@ -25,3 +25,14 @@
 5. 真实 VoiceOver 行状态与 action、详情朗读，系统主题切换和 Intel/macOS 13 未实际验证。继续使用假快照验证时间边界，无需触碰真实账户。
 
 QA 释放同仓业务槽，待同一 Dev 修复 QA-01 再复验。
+
+# 独立 QA｜第 2 轮
+复验产品提交 8a8696d3e51ec18098a4159e1bdc5c867e01f640。**PASS（开发分支交付门禁）；QA-01 关闭，0 项未解决的已确认阻断。**
+
+- 复核实际代码链：内部右键与 Control-click 经过本地监视器时保留旧视图几何及同一事件，QuotaPanel.sendEvent 提前捕获当下屏幕坐标并消费原上下文事件；PanelContextMenu.show 再关闭抽屉、构造 native NSMenu 并用已捕获屏幕点 popup。外部按键/点击不截获，收到外部鼠标时抽屉关闭。无外部键盘监控/新增权限。
+- 独立重跑最新生产合成入口：展开 Session/Weekly 上方行的原生 hitTest 点超过收起面板高度，经过真实本地事件处理及 QuotaPanel.sendEvent，断言两行均在折叠前正确命中、原屏幕坐标保留、抽屉回 B；Control-click 详情、外部右击透传、收起态、AX ShowMenu、禁用及可用吸附动作状态全部通过。原生菜单构造是真实代码，实际屏幕菜单 popup 仅被换为记录器，未在真实桌面播放。
+- 另在独立临时源码副本实际对菜单执行 NSApp.sendAction：7 个非分隔菜单项，解除/吸附回调、普通显示模式切换、立即刷新（假模型无 quota client、localContextEnabled=false）、设置状态及收起回调均成功，恢复临时模型配置，未修改生产代码或用户偏好。此独立检查退出 0。
+- 重新运行 swift test：38/38，0 failures。./scripts/build.sh --universal 成功，lipo 返回 x86_64 arm64，codesign --verify --strict 通过；15 图及两组合成事件验收 PASS，git diff 7ceaa74..HEAD --check 成功。此前确认的抽屉/真锚/拖动/时间边界回归仍通过。x86_64 构建弃用警告未影响产出，Intel/macOS 13 实机未验证。
+- AC-1 至 AC-5 的可执行合成/静态检查均无已确认阻断；AC-6 余 PM 终验和 Dev 实际分支推送。上方本地 AI 验收清单仍有效：需真实系统菜单 popup/tracking（包括菜单鼠标/键盘选择）、外部点击/焦点、双行开闭、实际动效/减弱动态、VoiceOver、多屏、Intel/macOS 13 验收。不得把合成入口冒充实际桌面交互。未操作正在运行的 App 或读取真实额度。
+
+QA 释放仓库槽位，交 PM 终验；保留本文件待开发分支推送。
