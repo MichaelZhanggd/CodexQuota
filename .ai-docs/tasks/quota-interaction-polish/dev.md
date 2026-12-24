@@ -22,4 +22,7 @@
 
 - 先新增 QA 原矩形的回归及实际拖动/目标切换测试（原实现没有正确的记忆状态机）；再接入 AppDelegate 的 detach / endDrag / attachToCurrent 实际决策路径。连续四轮不拖动，每轮自由状态 Codable 序列化恢复后，right(0) 的 (1136,724) 完全不变；真实自由退让 (1096,684) 仍保留，不再误判为 top。拖动后测试 left 的新位置 y338（从 y350 下移 12）；其他窗口及复用 PID 但新启动时间都不返回原锚。
 - `swift test`：32 XCTest，0 failures；`./scripts/build.sh --universal`、`codesign --verify --strict` 成功，lipo 显示 x86_64 arm64；`--render-previews` 12 份及真实 AppKit 行离屏合成事件 PASS。`git diff --check` 无错误。
-- 无真实账号/已安装 App 操作。本地实机手势、焦点、实际多屏与 Intel 等剩余核对沿用 QA 清单。待 QA 第 2 轮复测。未推送、未合并。
+- 无真实账号/已安装 App 操作。本地实机手势、焦点、实际多屏与 Intel 等剩余核对沿用 QA 清单。QA 第 2 轮与 PM 终验均通过（产品 8373aca；见 qa.md、pm.md），具备 macOS 开发分支交付条件。不合并、不安装。
+
+## 分支交付
+终验文档和任务目录保留；以 `git push -u origin feat/quota-interaction-polish` 成功且 `git ls-remote origin refs/heads/feat/quota-interaction-polish` 与本地 HEAD 一致作为最终交付证据。远端分支交付后待本地 AI 验收，实际手势、焦点、外部关闭、缩放/多屏、减弱动态、VoiceOver、Intel/macOS 13 按 QA 交接清单验证。
