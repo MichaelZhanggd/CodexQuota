@@ -13,6 +13,7 @@ struct QuotaView: View {
                 Button("组件设置…") { model.settingsOpen = true }
                 Button("立即刷新") { model.refresh() }
                 Button(model.isAttached ? "解除吸附" : "吸附当前 Codex") { model.toggleAttachment() }
+                    .disabled(!model.isAttached && !model.canAttach)
                 Divider()
                 modeMenu
                 Divider()
@@ -62,12 +63,13 @@ struct QuotaSettingsView: View {
             }
             Text(model.mode == .follow ? "跟随 Codex 移动与显隐；切换到其他应用时收起。" : (model.mode == .always ? "Codex 最小化或隐藏后，组件仍然置顶显示。" : "作为普通窗口显示，不覆盖其他应用。"))
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Button("吸附当前 Codex") { model.onAttach?() }
-                    .help("按浮窗当前位置吸附到最近边缘")
-                Button(model.isAttached ? "解除吸附" : "已解除吸附") { model.onDetach?() }
-                    .disabled(!model.isAttached)
-            }.controlSize(.small)
+            Picker("窗口位置", selection: Binding(get: { model.isAttached }, set: { requested in
+                guard requested != model.isAttached else { return }
+                if requested { model.onAttach?() } else { model.onDetach?() }
+            })) {
+                Text("吸附当前 Codex").tag(true).disabled(!model.canAttach)
+                Text("自由移动").tag(false)
+            }
             Text(model.attachmentLabel).font(.system(size: 11)).foregroundStyle(.secondary)
             HStack {
                 Text(model.snapshot?.availableResetCredits.map { "重置卡 \($0) 张" } ?? "重置卡 —")

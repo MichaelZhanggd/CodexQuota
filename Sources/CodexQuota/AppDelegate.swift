@@ -12,6 +12,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model = AppModel()
     let tracker = WindowTracker()
     private var panel: QuotaPanel!
+    private let detail = ResetDetailPresenter()
+    private var flashEnd: DispatchWorkItem?
     private var statusItem: NSStatusItem!
     private var attachment: Attachment?
     private var wantsAttachment = true
@@ -33,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = true
         panel.hidesOnDeactivate = false; panel.isReleasedWhenClosed = false
         panel.isMovableByWindowBackground = false
+        panel.becomesKeyOnlyIfNeeded = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.delegate = self
         let host = NSHostingView(rootView: QuotaView(model: model))
@@ -41,9 +44,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         restoreFrame()
         model.onDisplayPreferencesChange = { [weak self] in self?.applyDisplayPreferences() }
         model.onData = { [weak self] in self?.updateStatusItem() }
+        model.onDetail = { [weak self] row, anchor in
+            guard let self else { return }
+            self.detail.toggle(row, from: anchor, model: self.model)
+        }
+        model.onCloseDetail = { [weak self] in self?.detail.close() }
+        model.onLockedDrag = { [weak self] in self?.indicateLocked() }
         model.onAttach = { [weak self] in self?.attachToCurrent() }
         model.onDetach = { [weak self] in self?.detach() }
-        model.onDismiss = { [weak self] in self?.dismissed = true; self?.panel.orderOut(nil) }
+        model.onDismiss = { [weak self] in self?.detail.close(); self?.dismissed = true; self?.panel.orderOut(nil) }
         model.onDragStart = { [weak self] in
             guard let self else { return }
             self.dragOrigin = self.panel.frame.origin
@@ -107,13 +116,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func updatePanel() {
         guard panel != nil, dragOrigin == nil else { return }
         let target = tracker.selected
+        let available = tracker.windows.contains(where: \.visible)
+        if model.canAttach != available { model.canAttach = available }
+        let locked = wantsAttachment && target?.visible == true
+        if model.isLockedToWindow != locked { model.isLockedToWindow = locked }
         if wantsAttachment, let attachment, let target, target.visible {
             let frame = attachment.frame(target: target.frame, size: SidebarView.panelSize, screen: WindowTracker.screen(for: target.frame))
             if frame != panel.frame { panel.setFrame(frame, display: true) }
         }
         let label: String
         if !tracker.running { label = "Codex 未运行" }
-        else if target == nil { label = "请选择 Codex 窗口" }
+        else if target == nil { label = wantsAttachment ? "等待所选 Codex 窗口；可切换到自由移动" : "请选择 Codex 窗口" }
         else if !wantsAttachment { label = "自由位置" }
         else { label = target?.visible == true ? "已吸附" : "窗口已收起" }
         if model.attachmentLabel != label { model.attachmentLabel = label }
@@ -121,7 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let show = !dismissed && (model.mode.shouldShow(targetVisible: target?.visible == true, targetActive: tracker.active) || Date() < peekUntil || interacting)
         if show {
             if !panel.isVisible { panel.orderFrontRegardless() }
-        } else if panel.isVisible { panel.orderOut(nil) }
+        } else if panel.isVisible { detail.close(); panel.orderOut(nil) }
     }
 
     private func endDrag() {
@@ -146,11 +159,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func attachToCurrent() {
+        guard !model.isLockedToWindow else { return }
         let currentFrame = panel.frame
         tracker.poll()
-        guard let target = tracker.windows.first(where: \.visible) ?? tracker.windows.first else { return }
+        guard let target = tracker.windows.first(where: \.visible) else { return }
         attachment = Attachment.reattach(panel: currentFrame, target: target.frame,
-                                         screen: WindowTracker.screen(for: target.frame))
+                                         screen: WindowTracker.screen(for: target.frame), nudgeDown: attachment == nil)
         wantsAttachment = true
         model.isAttached = true
         tracker.select(target); saveAttachment(); updatePanel()
@@ -161,9 +175,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let screen = WindowTracker.screen(for: target.frame)
             panel.setFrame(attachment.detachedFrame(from: panel.frame, target: target.frame, screen: screen), display: true)
         }
-        wantsAttachment = false; attachment = nil; model.isAttached = false
+        // Keep the last attachment as a persisted marker: toggling without moving
+        // must not apply the explicit reattach nudge again. A free drag clears it.
+        wantsAttachment = false; model.isAttached = false
         UserDefaults.standard.set(NSStringFromRect(panel.frame), forKey: "sidebar.panelFrame")
         saveAttachment(); updatePanel()
+    }
+
+    private func indicateLocked() {
+        guard let content = panel.contentView else { return }
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            flashEnd?.cancel()
+            model.lockFlash = true
+            let reset = DispatchWorkItem { [weak self] in self?.model.lockFlash = false }
+            flashEnd = reset
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: reset)
+        } else {
+            // Presentation-layer only: no real window movement, preference write or anchor change.
+            content.wantsLayer = true
+            let shake = CAKeyframeAnimation(keyPath: "transform.translation.x")
+            shake.values = [0, -3.5, 3.5, -2, 1, 0]
+            shake.duration = 0.23
+            content.layer?.add(shake, forKey: "lockedDrag")
+        }
     }
 
     private func createStatusItem() {
@@ -221,6 +255,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func applicationWillTerminate(_ notification: Notification) {
         if let panel { UserDefaults.standard.set(NSStringFromRect(panel.frame), forKey: "sidebar.panelFrame") }
+        detail.close(); flashEnd?.cancel()
         model.stop(); tracker.stop()
         for observer in observers {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)

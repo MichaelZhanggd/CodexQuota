@@ -42,8 +42,9 @@ public struct QuotaBucket: Decodable, Equatable, Identifiable {
 public struct QuotaSnapshot {
     public let buckets: [QuotaBucket]
     public let availableResetCredits: Int?
+    public var receivedAt: [String: Date] = [:]
     public enum ReadError: Error { case unavailable }
-    public static func decode(_ data: Data) throws -> QuotaSnapshot {
+    public static func decode(_ data: Data, now: Date = Date()) throws -> QuotaSnapshot {
         struct ResetCredits: Decodable { let availableCount: Int }
         struct Envelope: Decodable {
             let rateLimits: QuotaBucket?
@@ -64,6 +65,7 @@ public struct QuotaSnapshot {
             }
         } else if let legacy = value.rateLimits { buckets = [legacy] }
         guard buckets.contains(where: { $0.primary != nil || $0.secondary != nil }) else { throw ReadError.unavailable }
-        return QuotaSnapshot(buckets: buckets, availableResetCredits: value.rateLimitResetCredits?.availableCount)
+        return QuotaSnapshot(buckets: buckets, availableResetCredits: value.rateLimitResetCredits?.availableCount,
+                             receivedAt: Dictionary(uniqueKeysWithValues: buckets.map { ($0.id, now) }))
     }
 }

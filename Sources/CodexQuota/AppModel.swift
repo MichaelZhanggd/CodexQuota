@@ -59,7 +59,15 @@ final class AppModel: ObservableObject {
     @Published var selectedBucketID = "codex" { didSet { onData?() } }
     @Published var loginEnabled = false
     @Published var loginMessage: String?
-    @Published var settingsOpen = false
+    @Published var settingsOpen = false {
+        didSet { if settingsOpen { onCloseDetail?() } }
+    }
+    var onDetail: ((ResetRow, NSView) -> Void)?
+    var onCloseDetail: (() -> Void)?
+    var onLockedDrag: (() -> Void)?
+    @Published var lockFlash = false
+    @Published var canAttach = false
+    @Published var isLockedToWindow = false
     var onDisplayPreferencesChange: (() -> Void)?
     var onData: (() -> Void)?
     var onAttach: (() -> Void)?
@@ -91,7 +99,7 @@ final class AppModel: ObservableObject {
         }
     }
     func isStale(at now: Date = Date()) -> Bool {
-        guard let updatedAt else { return true }
+        guard let updatedAt = bucket.flatMap({ snapshot?.receivedAt[$0.id] }) ?? updatedAt else { return true }
         return error != nil || now.timeIntervalSince(updatedAt) > max(90, interval * 2)
     }
 

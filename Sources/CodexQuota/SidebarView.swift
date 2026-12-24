@@ -2,8 +2,7 @@ import AppKit
 import SwiftUI
 import QuotaCore
 
-/// The panel deliberately has no title bar. Drag either quota row; the context
-/// row opens settings.
+/// Click a quota row for its reset time, or drag when unlocked. Context opens settings.
 struct SidebarView: View {
     static let panelSize = CGSize(width: 296, height: 116)
 
@@ -21,8 +20,8 @@ struct SidebarView: View {
         VStack(spacing: 0) {
             TimelineView(.periodic(from: .now, by: 15)) { tick in
                 VStack(spacing: 0) {
-                    quotaRow("Session", window: model.bucket?.primary, threshold: 30, now: tick.date)
-                    quotaRow("Weekly", window: model.bucket?.secondary, threshold: 20, now: tick.date)
+                    quotaRow(.session, window: model.bucket?.primary, threshold: 30, now: tick.date)
+                    quotaRow(.weekly, window: model.bucket?.secondary, threshold: 20, now: tick.date)
                 }
             }
             .padding(.top, 10)
@@ -37,19 +36,20 @@ struct SidebarView: View {
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(ink.opacity(dark ? 0.18 : 0.13), lineWidth: 1)
+                .strokeBorder(ink.opacity(model.lockFlash ? 0.8 : (dark ? 0.18 : 0.13)), lineWidth: model.lockFlash ? 2 : 1)
                 .allowsHitTesting(false)
         }
     }
 
-    private func quotaRow(_ title: String, window: QuotaWindow?, threshold: Int, now: Date) -> some View {
+    private func quotaRow(_ row: ResetRow, window: QuotaWindow?, threshold: Int, now: Date) -> some View {
+        let title = row.rawValue
         let stale = model.isStale(at: now)
         let percent = window?.remainingPercent
         let color = (percent.map { $0 < threshold } == true) ? warning : ink
         let value = percent.map { "\($0)%" } ?? "—"
         let reset = window?.resetText(now: now) ?? (model.error ?? "等待读取额度")
         let hint = "\(window?.title ?? title) · 剩余 \(value) · \(reset)"
-            + (stale && window != nil ? " · 数据已过期" : "") + "\n竖线是周期剩余时间比例 · 拖动可移动面板"
+            + (stale && window != nil ? " · 数据已过期" : "") + "\n竖线是周期剩余时间比例 · 单击查看重置时间"
         return HStack(spacing: 10) {
             Text(title).frame(width: 56, alignment: .leading).foregroundStyle(muted)
             bar(fill: percent.map { Double($0) / 100 }, tint: color,
@@ -58,6 +58,7 @@ struct SidebarView: View {
         }
         .padding(.horizontal, 20)
         .frame(height: 26)
+        .accessibilityHidden(true)
         .opacity(stale && window != nil ? 0.55 : 1)
         .overlay(alignment: .leading) {
             if stale && (model.error != nil || window != nil) {
@@ -65,11 +66,9 @@ struct SidebarView: View {
             }
         }
         .overlay {
-            DragHandle(start: { model.onDragStart?() }, end: { model.onDragEnd?() }, tooltip: hint)
+            QuotaRowInput(model: model, row: row, hint: hint)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(title))
-        .accessibilityValue(Text(hint))
+
     }
 
     private var contextRow: some View {
@@ -121,22 +120,69 @@ struct SidebarView: View {
     }
 }
 
-private struct DragHandle: NSViewRepresentable {
-    let start: () -> Void
-    let end: () -> Void
-    let tooltip: String
-    func makeNSView(context: Context) -> Handle { let view = Handle(); view.start = start; view.end = end; view.toolTip = tooltip; return view }
-    func updateNSView(_ nsView: Handle, context: Context) {
-        nsView.start = start; nsView.end = end
-        if nsView.toolTip != tooltip { nsView.toolTip = tooltip }
+private struct QuotaRowInput: NSViewRepresentable {
+    @ObservedObject var model: AppModel
+    let row: ResetRow
+    let hint: String
+    func makeNSView(context: Context) -> QuotaHitView { QuotaHitView() }
+    func updateNSView(_ view: QuotaHitView, context: Context) {
+        view.row = row
+        if view.toolTip != hint { view.toolTip = hint }
+        view.model = model
+        view.setAccessibilityElement(true)
+        view.setAccessibilityRole(.button)
+        view.setAccessibilityLabel("\(row.rawValue)，查看重置时间")
+        view.setAccessibilityValue(hint)
+        view.window?.invalidateCursorRects(for: view)
     }
-    final class Handle: NSView {
-        var start: (() -> Void)?
-        var end: (() -> Void)?
-        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-        override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
-        override func mouseDown(with event: NSEvent) {
-            start?(); NSCursor.closedHand.push(); window?.performDrag(with: event); NSCursor.pop(); end?()
+}
+
+final class QuotaHitView: NSView {
+    weak var model: AppModel?
+    var row: ResetRow = .session
+    private var press = QuotaPress()
+    private var mouseOrigin = CGPoint.zero
+    private var windowOrigin = CGPoint.zero
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var needsPanelToBecomeKey: Bool { false }
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: model?.isLockedToWindow == true ? .pointingHand : .openHand)
+    }
+    override func accessibilityPerformPress() -> Bool {
+        guard let model, window != nil else { return false }
+        model.onDetail?(row, self); return true
+    }
+    private func point(_ event: NSEvent) -> CGPoint {
+        window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation
+    }
+    override func mouseDown(with event: NSEvent) {
+        guard let window, let model else { return }
+        mouseOrigin = point(event)
+        windowOrigin = window.frame.origin
+        press.begin(at: mouseOrigin, locked: model.isLockedToWindow)
+    }
+    override func mouseDragged(with event: NSEvent) {
+        let location = point(event)
+        switch press.move(to: location) {
+        case .shake:
+            model?.onCloseDetail?(); model?.onLockedDrag?()
+        case .beginMove:
+            model?.onCloseDetail?(); model?.onDragStart?()
+            fallthrough
+        case .move:
+            window?.setFrameOrigin(CGPoint(x: windowOrigin.x + location.x - mouseOrigin.x,
+                                           y: windowOrigin.y + location.y - mouseOrigin.y))
+        default: break
+        }
+    }
+    override func mouseUp(with event: NSEvent) {
+        // A coalesced sequence can first cross the threshold on release.
+        mouseDragged(with: event)
+        switch press.finish() {
+        case .click: model?.onDetail?(row, self)
+        case .endMove: model?.onDragEnd?()
+        default: break
         }
     }
 }

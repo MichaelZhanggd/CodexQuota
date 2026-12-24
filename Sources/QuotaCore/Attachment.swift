@@ -59,7 +59,7 @@ public struct Attachment: Codable, Equatable {
     }
 
     /// Explicit reattachment uses the closest usable edge, even outside the drag snap threshold.
-    public static func reattach(panel: CGRect, target: CGRect, screen: CGRect) -> Self {
+    public static func reattach(panel: CGRect, target: CGRect, screen: CGRect, nudgeDown: Bool = false) -> Self {
         // Preserve the parallel position when it overlaps an edge. For diagonal
         // placement, project to the end of the edge rather than its extension.
         let y = min(target.maxY - 1, max(target.minY - panel.height + 1, panel.minY))
@@ -77,14 +77,18 @@ public struct Attachment: Codable, Equatable {
             let anchored = candidate.frame(target: target, size: panel.size, screen: screen)
             return hypot(anchored.minX - panel.minX, anchored.minY - panel.minY)
         }
-        return candidates.min { movement($0) < movement($1) } ?? right
+        var best = candidates.min { movement($0) < movement($1) } ?? right
+        if nudgeDown && (best.edge == .left || best.edge == .right) {
+            best.offset = min(target.height - 1, best.offset + 12)
+        }
+        return best
     }
 
     public func frame(target: CGRect, size: CGSize, screen: CGRect) -> CGRect {
         var origin: CGPoint
         switch edge {
         case .right:
-            let y = centered == true ? (target.midY - size.height / 2).rounded() : target.maxY - size.height - offset
+            let y = centered == true ? (target.midY - size.height / 2 - 12).rounded() : target.maxY - size.height - offset
             origin = CGPoint(x: target.maxX + 8, y: y)
             if origin.x + size.width > screen.maxX { origin.x = target.maxX - size.width - 8 }
         case .left:

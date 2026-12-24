@@ -57,25 +57,33 @@ if let index = args.firstIndex(of: "--render-previews"), args.count > index + 1 
         ("sidebar-stale", .dark, 71, 81),
         ("sidebar-full", .dark, 0, 0),
         ("settings-light", .light, 26, 14),
-        ("settings-dark", .dark, 26, 14)
+        ("settings-dark", .dark, 26, 14),
+        ("reset-session-light", .light, 26, 14),
+        ("reset-weekly-dark", .dark, 26, 14),
+        ("reset-waiting", .dark, 100, 14),
+        ("reset-unknown", .light, 26, 14)
     ] {
         let settings = name.hasPrefix("settings-")
-        let reset = now + 2880
+        let resetDetail = name.hasPrefix("reset-")
+        let reset = name == "reset-waiting" ? now - 60 : now + 2880
         let weeklyReset = now + 568512
         model.snapshot = try QuotaSnapshot.decode(Data("{\"rateLimits\":{\"planType\":\"plus\",\"primary\":{\"usedPercent\":\(primaryUsed),\"windowDurationMins\":300,\"resetsAt\":\(reset)},\"secondary\":{\"usedPercent\":\(secondaryUsed),\"windowDurationMins\":10080,\"resetsAt\":\(weeklyReset)}},\"rateLimitResetCredits\":{\"availableCount\":2}}".utf8))
-        if name == "sidebar-empty" { model.snapshot = nil }
+        if name == "sidebar-empty" || name == "reset-unknown" { model.snapshot = nil }
         model.liveContext = name != "sidebar-empty" ? ContextUsage(used: 145000, capacity: 475000) : nil
         model.error = name == "sidebar-stale" ? "预览：连接已中断" : nil
         model.theme = theme
         guard AppModel(defaults: defaults).theme == theme else {
             fputs("Cannot restore selected theme\n", stderr); exit(1)
         }
-        model.isAttached = true
+        model.canAttach = true; model.isAttached = true; model.isLockedToWindow = true
         let host = NSHostingView(rootView: Group {
             if settings { QuotaSettingsView(model: model).background(Color(nsColor: .windowBackgroundColor)) }
-            else { QuotaView(model: model) }
+            else if resetDetail {
+                ResetDetailView(model: model, row: name == "reset-weekly-dark" ? .weekly : .session)
+                    .background(Color(nsColor: .windowBackgroundColor))
+            } else { QuotaView(model: model) }
         })
-        host.frame = CGRect(origin: .zero, size: settings ? host.fittingSize : SidebarView.panelSize)
+        host.frame = CGRect(origin: .zero, size: settings || resetDetail ? host.fittingSize : SidebarView.panelSize)
         host.sizingOptions = []
         let window = QuotaPanel(contentRect: host.frame, styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
@@ -93,12 +101,13 @@ if let index = args.firstIndex(of: "--render-previews"), args.count > index + 1 
             (view.toolTip?.contains("剩余") == true ? 1 : 0)
                 + view.subviews.reduce(0) { $0 + quotaTooltipCount($1) }
         }
-        guard settings || quotaTooltipCount(host) >= 2 else {
+        guard settings || resetDetail || quotaTooltipCount(host) >= 2 else {
             fputs("Missing native quota tooltips\n", stderr); exit(1)
         }
-        guard settings || host.bounds.size == SidebarView.panelSize else {
+        guard settings || resetDetail || host.bounds.size == SidebarView.panelSize else {
             fputs("Unexpected sidebar size\n", stderr); exit(1)
         }
+        if name == "sidebar-light" { try checkSyntheticInputs(host: host, window: window, model: model) }
         let actualTheme = window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])
         guard actualTheme == (theme == .dark ? .darkAqua : .aqua) else {
             fputs("Selected theme did not reach the window\n", stderr); exit(1)

@@ -9,9 +9,9 @@ final class SidebarTests: XCTestCase {
         let normal = CGRect(x: -1500, y: 100, width: 900, height: 600)
         let wide = CGRect(x: -1500, y: 100, width: 1500, height: 800)
         XCTAssertEqual(Attachment.centeredRight.frame(target: normal, size: size, screen: screen),
-                       CGRect(x: -592, y: 342, width: 296, height: 116))
+                       CGRect(x: -592, y: 330, width: 296, height: 116))
         XCTAssertEqual(Attachment.centeredRight.frame(target: wide, size: size, screen: screen),
-                       CGRect(x: -304, y: 442, width: 296, height: 116))
+                       CGRect(x: -304, y: 430, width: 296, height: 116))
         XCTAssertEqual(try JSONDecoder().decode(Attachment.self, from: legacy)
             .frame(target: normal, size: size, screen: screen).maxY, 684)
     }

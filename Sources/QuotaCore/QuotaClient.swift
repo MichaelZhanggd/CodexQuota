@@ -110,7 +110,8 @@ public final class QuotaClient {
                     if $0.id == "codex" { return $1.id != "codex" }
                     if $1.id == "codex" { return false }
                     return $0.id < $1.id
-                }, availableResetCredits: snapshot.availableResetCredits ?? previous.availableResetCredits)
+                }, availableResetCredits: snapshot.availableResetCredits ?? previous.availableResetCredits,
+                   receivedAt: previous.receivedAt.merging(snapshot.receivedAt) { _, new in new })
             }
             lastSnapshot = snapshot; failures = 0
             onStatus?(nil, pendingID != nil); onSnapshot?(snapshot)

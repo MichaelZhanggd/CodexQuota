@@ -63,6 +63,32 @@ time.sleep(2)
         XCTAssertNil(latest)
     }
 
+    func testPartialUpdateDoesNotAdvanceCachedBucketTimestamp() throws {
+        let file = try peer("""
+import sys,json,time
+a=json.loads(sys.stdin.readline())
+print(json.dumps({'id':a['id'],'result':{}}),flush=True)
+sys.stdin.readline()
+b=json.loads(sys.stdin.readline())
+print(json.dumps({'id':b['id'],'result':{'rateLimits':{'primary':{'usedPercent':23}}}}),flush=True)
+time.sleep(0.05)
+print(json.dumps({'method':'account/rateLimits/updated','params':{'rateLimits':{'limitId':'review','primary':{'usedPercent':7}}}}),flush=True)
+time.sleep(2)
+""")
+        let done = expectation(description: "Separate sample times")
+        let client = QuotaClient(executableURL: URL(fileURLWithPath: "/usr/bin/python3"), arguments: [file.path], timeout: 2)
+        var initial: Date?
+        client.onSnapshot = { snapshot in
+            if let newTime = snapshot.receivedAt["review"] {
+                XCTAssertNotNil(initial)
+                XCTAssertEqual(snapshot.receivedAt["codex"], initial)
+                XCTAssertGreaterThan(newTime, initial ?? .distantFuture)
+                done.fulfill()
+            } else { initial = snapshot.receivedAt["codex"] }
+        }
+        client.refresh(); wait(for: [done], timeout: 4); client.stop()
+    }
+
     func testUnresponsiveServerReportsTimeoutAndStops() throws {
         let file = try peer("import time;time.sleep(4)")
         let done = expectation(description: "timeout surfaced")
