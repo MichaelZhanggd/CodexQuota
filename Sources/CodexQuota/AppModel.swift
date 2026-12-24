@@ -60,10 +60,26 @@ final class AppModel: ObservableObject {
     @Published var loginEnabled = false
     @Published var loginMessage: String?
     @Published var settingsOpen = false {
-        didSet { if settingsOpen { onCloseDetail?() } }
+        didSet { if settingsOpen { closeDrawer() } }
     }
-    var onDetail: ((ResetRow, NSView) -> Void)?
-    var onCloseDetail: (() -> Void)?
+    @Published private(set) var drawer = ResetDrawerState()
+    var onDrawerChange: (() -> Void)?
+
+    func toggleDrawer(_ row: ResetRow) {
+        guard !settingsOpen else { return }
+        drawer.toggle(row)
+        onDrawerChange?()
+    }
+
+    func closeDrawer() {
+        guard drawer.row != nil else { return }
+        drawer.close()
+        onDrawerChange?()
+    }
+
+    func receiveDrawerInput(_ input: DrawerInput) {
+        if input.shouldClose { closeDrawer() }
+    }
     var onLockedDrag: (() -> Void)?
     @Published var lockFlash = false
     @Published var canAttach = false

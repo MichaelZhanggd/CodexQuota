@@ -21,7 +21,9 @@ struct SidebarView: View {
             TimelineView(.periodic(from: .now, by: 15)) { tick in
                 VStack(spacing: 0) {
                     quotaRow(.session, window: model.bucket?.primary, threshold: 30, now: tick.date)
+                    if model.drawer.row == .session { resetDrawer(.session) }
                     quotaRow(.weekly, window: model.bucket?.secondary, threshold: 20, now: tick.date)
+                    if model.drawer.row == .weekly { resetDrawer(.weekly) }
                 }
             }
             .padding(.top, 10)
@@ -31,7 +33,7 @@ struct SidebarView: View {
         }
         .font(.system(size: 12, weight: .regular, design: .monospaced))
         .lineLimit(1)
-        .frame(width: Self.panelSize.width, height: Self.panelSize.height)
+        .frame(width: Self.panelSize.width, height: Self.panelSize.height + (model.drawer.row == nil ? 0 : DrawerGeometry.height))
         .background(surface)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay {
@@ -39,6 +41,10 @@ struct SidebarView: View {
                 .strokeBorder(ink.opacity(model.lockFlash ? 0.8 : (dark ? 0.18 : 0.13)), lineWidth: model.lockFlash ? 2 : 1)
                 .allowsHitTesting(false)
         }
+    }
+
+    private func resetDrawer(_ row: ResetRow) -> some View {
+        ResetDrawerView(model: model, row: row, ink: ink, warning: warning)
     }
 
     private func quotaRow(_ row: ResetRow, window: QuotaWindow?, threshold: Int, now: Date) -> some View {
@@ -49,7 +55,7 @@ struct SidebarView: View {
         let value = percent.map { "\($0)%" } ?? "—"
         let reset = window?.resetText(now: now) ?? (model.error ?? "等待读取额度")
         let hint = "\(window?.title ?? title) · 剩余 \(value) · \(reset)"
-            + (stale && window != nil ? " · 数据已过期" : "") + "\n竖线是周期剩余时间比例 · 单击查看重置时间"
+            + (stale && window != nil ? " · 数据已过期" : "") + "\n竖线是周期剩余时间比例 · " + (model.drawer.row == row ? "单击收起" : "单击展开重置时间")
         return HStack(spacing: 10) {
             Text(title).frame(width: 56, alignment: .leading).foregroundStyle(muted)
             bar(fill: percent.map { Double($0) / 100 }, tint: color,
@@ -60,6 +66,14 @@ struct SidebarView: View {
         .frame(height: 26)
         .accessibilityHidden(true)
         .opacity(stale && window != nil ? 0.55 : 1)
+        .background {
+            if model.drawer.row == row {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(ink.opacity(dark ? 0.065 : 0.045))
+                    .padding(.horizontal, 8)
+                    .allowsHitTesting(false)
+            }
+        }
         .overlay(alignment: .leading) {
             if stale && (model.error != nil || window != nil) {
                 Circle().fill(warning).frame(width: 5, height: 5).padding(.leading, 8)
@@ -131,8 +145,9 @@ private struct QuotaRowInput: NSViewRepresentable {
         view.model = model
         view.setAccessibilityElement(true)
         view.setAccessibilityRole(.button)
-        view.setAccessibilityLabel("\(row.rawValue)，查看重置时间")
-        view.setAccessibilityValue(hint)
+        let expanded = model.drawer.row == row
+        view.setAccessibilityLabel("\(row.rawValue)，\(expanded ? "收起" : "展开")重置详情")
+        view.setAccessibilityValue("\(expanded ? "已展开" : "已收起")；\(hint)")
         view.window?.invalidateCursorRects(for: view)
     }
 }
@@ -151,7 +166,7 @@ final class QuotaHitView: NSView {
     }
     override func accessibilityPerformPress() -> Bool {
         guard let model, window != nil else { return false }
-        model.onDetail?(row, self); return true
+        model.toggleDrawer(row); return true
     }
     private func point(_ event: NSEvent) -> CGPoint {
         window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation
@@ -166,9 +181,13 @@ final class QuotaHitView: NSView {
         let location = point(event)
         switch press.move(to: location) {
         case .shake:
-            model?.onCloseDetail?(); model?.onLockedDrag?()
+            model?.closeDrawer(); model?.onLockedDrag?()
         case .beginMove:
-            model?.onCloseDetail?(); model?.onDragStart?()
+            model?.closeDrawer()
+            // The displayed drawer may have shifted at the top of a screen.
+            // Use the *restored* 116pt frame as the drag origin.
+            if let window { windowOrigin = window.frame.origin }
+            model?.onDragStart?()
             fallthrough
         case .move:
             window?.setFrameOrigin(CGPoint(x: windowOrigin.x + location.x - mouseOrigin.x,
@@ -180,7 +199,7 @@ final class QuotaHitView: NSView {
         // A coalesced sequence can first cross the threshold on release.
         mouseDragged(with: event)
         switch press.finish() {
-        case .click: model?.onDetail?(row, self)
+        case .click: model?.toggleDrawer(row)
         case .endMove: model?.onDragEnd?()
         default: break
         }

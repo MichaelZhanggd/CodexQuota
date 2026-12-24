@@ -12,7 +12,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model = AppModel()
     let tracker = WindowTracker()
     private var panel: QuotaPanel!
-    private let detail = ResetDetailPresenter()
+    private let drawerMonitor = ResetDrawerMonitor()
+    // Only the collapsed logical frame participates in anchoring and persistence.
+    private var logicalFrame = CGRect(origin: .zero, size: SidebarView.panelSize)
     private var flashEnd: DispatchWorkItem?
     private var statusItem: NSStatusItem!
     private var attachment: Attachment?
@@ -45,18 +47,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         restoreFrame()
         model.onDisplayPreferencesChange = { [weak self] in self?.applyDisplayPreferences() }
         model.onData = { [weak self] in self?.updateStatusItem() }
-        model.onDetail = { [weak self] row, anchor in
-            guard let self else { return }
-            self.detail.toggle(row, from: anchor, model: self.model)
-        }
-        model.onCloseDetail = { [weak self] in self?.detail.close() }
+        model.onDrawerChange = { [weak self] in self?.syncDrawer() }
         model.onLockedDrag = { [weak self] in self?.indicateLocked() }
         model.onAttach = { [weak self] in self?.attachToCurrent() }
         model.onDetach = { [weak self] in self?.detach() }
-        model.onDismiss = { [weak self] in self?.detail.close(); self?.dismissed = true; self?.panel.orderOut(nil) }
+        model.onDismiss = { [weak self] in self?.model.closeDrawer(); self?.dismissed = true; self?.panel.orderOut(nil) }
         model.onDragStart = { [weak self] in
             guard let self else { return }
-            self.dragOrigin = self.panel.frame.origin
+            self.model.closeDrawer()
+            self.dragOrigin = self.logicalFrame.origin
         }
         model.onDragEnd = { [weak self] in self?.endDrag() }
         createStatusItem()
@@ -66,13 +65,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didHideApplicationNotification,
                      NSWorkspace.didUnhideApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification,
-                     NSWorkspace.didTerminateApplicationNotification, NSWorkspace.didWakeNotification] {
-            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.tracker.poll() })
+                     NSWorkspace.didTerminateApplicationNotification, NSWorkspace.didWakeNotification,
+                     NSWorkspace.willSleepNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                guard let self else { return }
+                if name == NSWorkspace.didActivateApplicationNotification || name == NSWorkspace.activeSpaceDidChangeNotification ||
+                    name == NSWorkspace.willSleepNotification || name == NSWorkspace.didWakeNotification {
+                    self.model.receiveDrawerInput(.lostFocus)
+                }
+                self.tracker.poll()
+            })
         }
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
-            self.panel.setFrame(Attachment.fit(self.panel.frame, in: WindowTracker.screen(for: self.panel.frame)), display: true)
+            self.logicalFrame = Attachment.fit(self.logicalFrame, in: WindowTracker.screen(for: self.logicalFrame))
             self.tracker.poll()
+            self.updatePanel()
         })
         applyDisplayPreferences()
         // Launch is an explicit request to see the app; login startup remains unobtrusive.
@@ -110,13 +118,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 frame.origin = CGPoint(x: old.minX, y: old.maxY - frame.height)
             }
         }
-        panel.setFrame(Attachment.fit(frame, in: WindowTracker.screen(for: frame)), display: false)
+        logicalFrame = Attachment.fit(frame, in: WindowTracker.screen(for: frame))
+        panel.setFrame(logicalFrame, display: false)
     }
 
     private func applyDisplayPreferences() {
         panel.appearance = model.theme.appearance
         panel.level = model.mode == .normal ? .normal : .floating
         updatePanel(); updateStatusItem()
+    }
+
+    private func syncDrawer() {
+        guard panel != nil else { return }
+        let expanded = model.drawer.row != nil
+        drawerMonitor.sync(expanded: expanded, panel: panel, model: model)
+        renderFrame()
+    }
+
+    private func renderFrame() {
+        guard dragOrigin == nil else { return }
+        let frame = DrawerGeometry.displayFrame(base: logicalFrame, expanded: model.drawer.row != nil,
+                                               screen: WindowTracker.screen(for: logicalFrame))
+        if frame != panel.frame { panel.setFrame(frame, display: true) }
     }
 
     private func updatePanel() {
@@ -127,8 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let locked = wantsAttachment && target?.visible == true
         if model.isLockedToWindow != locked { model.isLockedToWindow = locked }
         if wantsAttachment, let attachment, let target, target.visible {
-            let frame = attachment.frame(target: target.frame, size: SidebarView.panelSize, screen: WindowTracker.screen(for: target.frame))
-            if frame != panel.frame { panel.setFrame(frame, display: true) }
+            logicalFrame = attachment.frame(target: target.frame, size: SidebarView.panelSize, screen: WindowTracker.screen(for: target.frame))
         }
         let label: String
         if !tracker.running { label = "Codex 未运行" }
@@ -139,8 +161,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let interacting = model.settingsOpen
         let show = !dismissed && (model.mode.shouldShow(targetVisible: target?.visible == true, targetActive: tracker.active) || Date() < peekUntil || interacting)
         if show {
+            renderFrame()
             if !panel.isVisible { panel.orderFrontRegardless() }
-        } else if panel.isVisible { detail.close(); panel.orderOut(nil) }
+        } else {
+            model.closeDrawer()
+            if panel.isVisible { panel.orderOut(nil) }
+        }
     }
 
     private func endDrag() {
@@ -148,13 +174,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let origin = dragOrigin else { return }
         // onDragStart occurs only once the user crosses the drag threshold.
         attachmentMemory.userMoved()
-        guard panel.frame.origin != origin else { dragOrigin = nil; saveAttachment(); updatePanel(); return }
+        // The drawer closed synchronously at drag start. The real frame is now
+        // exactly the 116pt base being moved by the user.
+        let dragged = CGRect(origin: panel.frame.origin, size: SidebarView.panelSize)
+        guard dragged.origin != origin else { dragOrigin = nil; saveAttachment(); updatePanel(); return }
         dismissed = false
         tracker.poll()
         let match = tracker.windows.filter(\.visible).compactMap { window -> (CodexWindow, Attachment, CGFloat)? in
-            guard let attachment = Attachment.snap(panel: panel.frame, target: window.frame, screen: WindowTracker.screen(for: window.frame)) else { return nil }
+            guard let attachment = Attachment.snap(panel: dragged, target: window.frame, screen: WindowTracker.screen(for: window.frame)) else { return nil }
             let snapped = attachment.frame(target: window.frame, size: SidebarView.panelSize, screen: WindowTracker.screen(for: window.frame))
-            return (window, attachment, hypot(snapped.minX - panel.frame.minX, snapped.minY - panel.frame.minY))
+            return (window, attachment, hypot(snapped.minX - dragged.minX, snapped.minY - dragged.minY))
         }.min { $0.2 < $1.2 }
         if let match {
             attachment = match.1; wantsAttachment = true; tracker.select(match.0)
@@ -162,14 +191,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.isAttached = wantsAttachment
         dragOrigin = nil
         saveAttachment()
-        panel.setFrame(Attachment.fit(panel.frame, in: WindowTracker.screen(for: panel.frame)), display: true)
-        UserDefaults.standard.set(NSStringFromRect(panel.frame), forKey: "sidebar.panelFrame")
+        logicalFrame = Attachment.fit(dragged, in: WindowTracker.screen(for: dragged))
+        UserDefaults.standard.set(NSStringFromRect(logicalFrame), forKey: "sidebar.panelFrame")
         updatePanel()
     }
 
     private func attachToCurrent() {
         guard !model.isLockedToWindow else { return }
-        let currentFrame = panel.frame
+        model.closeDrawer()
+        let currentFrame = logicalFrame
         tracker.poll()
         guard let target = tracker.windows.first(where: \.visible) else { return }
         attachment = attachmentMemory.reattach(panel: currentFrame, target: target.frame, targetID: target.identity,
@@ -181,16 +211,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func detach() {
         guard wantsAttachment else { return }
+        model.closeDrawer()
         attachmentMemory.userMoved()
         if let attachment, let target = tracker.selected {
             let screen = WindowTracker.screen(for: target.frame)
-            let freeFrame = attachmentMemory.detach(anchor: attachment, from: panel.frame, target: target.frame,
+            let freeFrame = attachmentMemory.detach(anchor: attachment, from: logicalFrame, target: target.frame,
                                                     targetID: target.identity, screen: screen)
-            panel.setFrame(freeFrame, display: true)
+            logicalFrame = freeFrame
         }
         attachment = nil
         wantsAttachment = false; model.isAttached = false
-        UserDefaults.standard.set(NSStringFromRect(panel.frame), forKey: "sidebar.panelFrame")
+        UserDefaults.standard.set(NSStringFromRect(logicalFrame), forKey: "sidebar.panelFrame")
         saveAttachment(); updatePanel()
     }
 
@@ -231,6 +262,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func statusClick(_ sender: NSStatusBarButton) {
+        model.closeDrawer()
         if NSApp.currentEvent?.type == .rightMouseUp {
             let menu = NSMenu()
             for mode in DisplayMode.allCases {
@@ -261,13 +293,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         updatePanel(); panel.orderFrontRegardless()
     }
 
-    func windowDidResignKey(_ notification: Notification) { updatePanel() }
+    func windowDidResignKey(_ notification: Notification) {
+        model.receiveDrawerInput(.lostFocus)
+        updatePanel()
+    }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         reveal(); return true
     }
     func applicationWillTerminate(_ notification: Notification) {
-        if let panel { UserDefaults.standard.set(NSStringFromRect(panel.frame), forKey: "sidebar.panelFrame") }
-        detail.close(); flashEnd?.cancel()
+        model.closeDrawer()
+        UserDefaults.standard.set(NSStringFromRect(logicalFrame), forKey: "sidebar.panelFrame")
+        flashEnd?.cancel()
         model.stop(); tracker.stop()
         for observer in observers {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)

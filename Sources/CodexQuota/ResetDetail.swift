@@ -2,105 +2,124 @@ import AppKit
 import SwiftUI
 import QuotaCore
 
-enum ResetRow: String {
-    case session = "Session", weekly = "Weekly"
-    func window(in bucket: QuotaBucket?) -> QuotaWindow? { self == .session ? bucket?.primary : bucket?.secondary }
-}
-
-/// One popover for both rows. Semitransient leaves clicks on the source panel to
-/// our own toggle/switch logic; AppKit dismisses when the user clicks elsewhere.
-final class ResetDetailPresenter: NSObject, NSPopoverDelegate {
-    private var current: NSPopover?
-    private var selection: ResetRow?
+/// No global keyboard monitor: only mouse-down events while the drawer is open.
+/// Global mouse monitors observe other applications' clicks without retaining
+/// positions, contents or modifier state. Local Esc is handled only if received.
+final class ResetDrawerMonitor {
+    private var lifecycle = DrawerMonitorState()
     private var localInput: Any?
+    private var outsideInput: Any?
 
-    func toggle(_ row: ResetRow, from anchor: NSView, model: AppModel) {
-        let wasShowing = current?.isShown == true && selection == row
-        close()
-        guard !wasShowing, !model.settingsOpen, anchor.window != nil else { return }
-        let popover = NSPopover()
-        popover.behavior = .semitransient
-        popover.animates = false
-        popover.appearance = model.theme.appearance
-        popover.delegate = self
-        let content = NSHostingController(rootView: ResetDetailView(model: model, row: row))
-        popover.contentViewController = content
-        popover.contentSize = content.view.fittingSize
-        current = popover
-        selection = row
-        // Keep the source application active; no makeKeyAndOrderFront or app activation.
-        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minX)
-        guard popover.isShown else { close(); return }
-        localInput = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { [weak self, weak anchor] event in
-            if event.type == .keyDown && event.keyCode == 53 {
-                self?.close(); return nil
+    func sync(expanded: Bool, panel: NSWindow, model: AppModel) {
+        switch lifecycle.sync(expanded: expanded) {
+        case .install:
+            localInput = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]) { [weak panel, weak model] event in
+                guard let model, model.drawer.row != nil else { return event }
+                if event.type == .keyDown {
+                    if event.keyCode == 53 { model.receiveDrawerInput(.escape); return nil }
+                } else if event.type == .rightMouseDown {
+                    model.receiveDrawerInput(.menu)
+                } else {
+                    model.receiveDrawerInput(event.window === panel ? .insideClick : .outsideClick)
+                }
+                return event
             }
-            if event.type == .rightMouseDown || (event.type == .leftMouseDown && event.window === anchor?.window &&
-                !(event.window?.contentView?.hitTest(event.locationInWindow) is QuotaHitView)) {
-                self?.close()
+            outsideInput = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak model] _ in
+                model?.receiveDrawerInput(.outsideClick)
             }
-            return event
+        case .remove: remove()
+        case .none: break
         }
     }
-    func close() {
+
+    private func remove() {
         if let localInput { NSEvent.removeMonitor(localInput) }
-        localInput = nil
-        let old = current
-        current = nil; selection = nil
-        old?.delegate = nil; old?.close()
+        if let outsideInput { NSEvent.removeMonitor(outsideInput) }
+        localInput = nil; outsideInput = nil
     }
-    func popoverDidClose(_ notification: Notification) {
-        guard let popover = notification.object as? NSPopover, current === popover else { return }
-        close()
-    }
+    deinit { remove() }
 }
 
-struct ResetDetailView: View {
+struct ResetDrawerView: View {
     @ObservedObject var model: AppModel
     let row: ResetRow
+    let ink: Color
+    let warning: Color
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var visible = false
+
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { time in
             let window = row.window(in: model.bucket)
             let state = ResetCountdown(deadline: window?.resetsAt, now: time.date)
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 6) {
-                    Image(systemName: "clock").accessibilityHidden(true)
-                    Text(row.rawValue).fontWeight(.semibold)
-                    Text("· 额度重置").foregroundStyle(.secondary)
-                    Spacer()
-                    if model.isStale(at: time.date), window != nil {
-                        Text("数据已过期").font(.caption2).foregroundStyle(.orange)
+            let stale = model.isStale(at: time.date) && window != nil
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(alignment: .center, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "clock").accessibilityHidden(true)
+                            Text("距重置")
+                        }
+                        if stale {
+                            Text("数据已过期").font(.system(size: 9)).foregroundStyle(warning)
+                        }
                     }
-                }.font(.caption)
-                switch state {
-                case .remaining(let seconds):
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text("还剩").font(.caption).foregroundStyle(.secondary)
-                        Text(Self.duration(seconds)).font(.system(size: 23, weight: .medium, design: .rounded)).monospacedDigit()
-                    }
-                case .unknown:
-                    Text("重置时间未知").font(.headline)
-                case .waiting:
-                    Text("等待额度更新").font(.headline)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(ink.opacity(0.76))
+                    Spacer(minLength: 5)
+                    Text(Self.title(state))
+                        .font(.system(size: state == .unknown || state == .waiting ? 15 : 18, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .minimumScaleFactor(0.65)
+                        .foregroundStyle(ink)
                 }
-                Divider()
-                HStack {
-                    Text("本地时间").foregroundStyle(.secondary)
-                    Spacer()
+                HStack(spacing: 8) {
+                    Text("本地时间").foregroundStyle(ink.opacity(0.72))
+                    Spacer(minLength: 3)
                     if state != .unknown, let epoch = window?.resetsAt {
                         Text(Date(timeIntervalSince1970: epoch), format: .dateTime.year().month().day().hour().minute())
-                            .monospacedDigit()
-                    } else { Text("未获取").foregroundStyle(.secondary) }
-                }.font(.caption)
+                            .monospacedDigit().minimumScaleFactor(0.8).foregroundStyle(ink)
+                    } else { Text("未获取").foregroundStyle(ink.opacity(0.72)) }
+                }
+                .font(.system(size: 10))
             }
-            .padding(14).frame(width: 250)
+            .font(.system(size: 11))
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity)
+            .frame(height: DrawerGeometry.height - 8)
+            .background(ink.opacity(scheme == .dark ? 0.06 : 0.035),
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(ink.opacity(scheme == .dark ? 0.12 : 0.09))
+                    .allowsHitTesting(false)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(row.rawValue) 重置详情")
+            .accessibilityValue("\(Self.title(state))\(stale ? "，数据已过期" : "")；本地时间 \(window?.resetsAt.flatMap({ state == .unknown ? nil : Date(timeIntervalSince1970: $0).formatted() }) ?? "未获取")")
         }
-        .preferredColorScheme(model.theme.colorScheme)
+        .frame(height: DrawerGeometry.height)
+        .opacity(visible || reduceMotion ? 1 : 0)
+        .onAppear {
+            // The frame has already snapped to its derived geometry. Fade just
+            // the new inset, so rapid switching/polling never races a frame animation.
+            if reduceMotion { visible = true }
+            else { withAnimation(.easeOut(duration: 0.18)) { visible = true } }
+        }
     }
-    private static func duration(_ seconds: Int) -> String {
-        let days = seconds / 86400, hours = seconds / 3600 % 24, mins = seconds / 60 % 60
-        if days > 0 { return "\(days)天 \(hours)时 \(mins)分" }
-        if hours > 0 { return "\(hours)时 \(mins)分 \(seconds % 60)秒" }
-        return "\(mins)分 \(seconds % 60)秒"
+
+    private static func title(_ state: ResetCountdown) -> String {
+        switch state {
+        case .unknown: return "重置时间未知"
+        case .waiting: return "等待额度更新"
+        case .remaining(let seconds):
+            let days = seconds / 86400, hours = seconds / 3600 % 24, mins = seconds / 60 % 60
+            if days > 0 { return "\(days)天 \(hours)时 \(mins)分" }
+            if hours > 0 { return "\(hours)时 \(mins)分 \(seconds % 60)秒" }
+            return "\(mins)分 \(seconds % 60)秒"
+        }
     }
 }
