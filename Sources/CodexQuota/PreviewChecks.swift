@@ -116,6 +116,68 @@ func checkSyntheticInputs(host: NSView, window: NSWindow, model: AppModel) async
     try require(shakes == 1 && begins == 0 && ends == 0 && model.drawer.row == nil && window.frame == original,
                 "Locked drag did not close at original anchor exactly once")
 
+    // Right-click after opening can have a point above the entire collapsed
+    // window. The native menu must be captured before that coordinate space changes.
+    guard let panel = window as? QuotaPanel else { throw NSError(domain: "PreviewChecks", code: 4) }
+    var captured: [(NSMenu, CGPoint)] = []
+    let presenter = PanelContextMenu()
+    panel.onContextMenu = { point in
+        presenter.show(model: model, at: point) { menu, point in captured.append((menu, point)) }
+    }
+    defer { panel.onContextMenu = nil }
+    for value in [ResetRow.session, .weekly] {
+        try click(value); try await settle()
+        let rect = try bounds(value), center = CGPoint(x: rect.midX, y: rect.midY)
+        let local = window.convertPoint(fromScreen: center)
+        try require(local.y > original.height && (host.hitTest(local) as? QuotaHitView)?.row == value,
+                    "Right-click regression fixture did not hit expanded top row")
+        let right = event(.rightMouseDown, at: center)
+        let forwarded = ResetDrawerMonitor.routeLocal(right, panel: panel, model: model)
+        try require(forwarded === right && model.drawer.row == value && host.hitTest(local) is QuotaHitView,
+                    "Local mouse monitor collapsed/rebased an undispatched context-menu event")
+        panel.sendEvent(right)
+        try require(model.drawer.row == nil && window.frame == original && captured.last?.1 == center,
+                    "Native menu lost the original screen anchor or drawer remained open")
+        let titles = captured.last?.0.items.map(\.title) ?? []
+        try require(titles.contains("组件设置…") && titles.contains("立即刷新") && titles.contains("收起到菜单栏"),
+                    "Native menu missing original actions")
+        try await settle()
+    }
+    try click(.session); try await settle()
+    let expanded = try bounds(.session)
+    let controlPoint = CGPoint(x: expanded.midX, y: expanded.midY - DrawerGeometry.height / 2 - expanded.height / 2)
+    let controlClick = NSEvent.mouseEvent(with: .leftMouseDown, location: window.convertPoint(fromScreen: controlPoint),
+                                          modifierFlags: [.control], timestamp: ProcessInfo.processInfo.systemUptime,
+                                          windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+    let forwardedControl = ResetDrawerMonitor.routeLocal(controlClick, panel: panel, model: model)
+    try require(forwardedControl === controlClick && model.drawer.row == .session, "Control-click was lost before menu dispatch")
+    panel.sendEvent(controlClick)
+    try require(model.drawer.row == nil && window.frame == original && captured.last?.1 == controlPoint,
+                "Control-click on drawer did not open the native menu")
+    try await settle()
+    try click(.weekly); try await settle()
+    let externalClick = NSEvent.mouseEvent(with: .rightMouseDown, location: .zero, modifierFlags: [],
+                                           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0,
+                                           context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+    try require(ResetDrawerMonitor.routeLocal(externalClick, panel: panel, model: model) === externalClick &&
+                model.drawer.row == nil && window.frame == original && captured.count == 3,
+                "External right click was intercepted or did not close")
+    try await settle()
+    // Both collapsed row menus and the native AX ShowMenu action must survive.
+    let collapsedCenterRect = try bounds(.session)
+    let collapsedCenter = CGPoint(x: collapsedCenterRect.midX, y: collapsedCenterRect.midY)
+    model.isAttached = false; model.canAttach = false
+    panel.sendEvent(event(.rightMouseDown, at: collapsedCenter))
+    try require(captured.last?.1 == collapsedCenter && captured.count == 4 &&
+                captured.last?.0.items.first(where: { $0.title == "吸附当前 Codex" })?.isEnabled == false,
+                "Collapsed menu or unavailable attachment state regressed")
+    model.isAttached = true; model.canAttach = true
+    let axWeekly = try row(.weekly)
+    try require(axWeekly.accessibilityPerformShowMenu() && captured.count == 5 &&
+                captured.last?.0.items.first(where: { $0.title == "解除吸附" })?.isEnabled == true,
+                "AX contextual menu or attached state regressed")
+    print("PASS: expanded Session/Weekly native right-click menu, Control-click drawer, external pass-through, collapsed and AX menu")
+
     // Top clamp moves the displayed frame DOWN. Starting a real drag must
     // use the restored base, not that transient display origin.
     screen = CGRect(x: original.minX - 1000, y: original.minY - 1000, width: 2000, height: 1000 + original.height)

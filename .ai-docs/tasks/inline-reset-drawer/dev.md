@@ -17,3 +17,11 @@
 - `git diff --check` 通过。
 - 尚未进行：真实桌面实际跨 App 鼠标监视/键盘焦点、收到 Esc 与无全局键盘监听、实际显示器缩放/多屏移动、减少动态开关与肉眼观感、VoiceOver 全程和真实 Intel/macOS 13。QA 从上述限制出发独立审查；请勿运行会退出用户已安装应用的脚本。
 - 仅开发分支提交；不推送，QA/PM 完成才推送。不合 main、不安装。
+
+# Dev 第 2 轮：QA-01 原生菜单坐标回归
+第 1 轮 QA-01 已核实：展开后顶部行本地 y≈165，先同步收起为 116pt 再向原 AppKit 目标转发右键，点击位置失效。测试先写真实命中／右键事件分派回归，再修实际路径。
+
+- 同面板右键与 Control-click 交由 QuotaPanel.sendEvent 捕获，先将原始点转换成屏幕坐标、消费此次事件，不向变更后的窗口转发旧坐标。在 PanelContextMenu 中收起抽屉，然后在已保存的屏幕位置弹出 NSMenu；替换原 SwiftUI contextMenu，同菜单项与动作、附着可用状态、显示模式标记均保留；提供额度行 AX ShowMenu 动作。
+- 监视器路由同面板内的上下文点击不提前折叠，外部（包括其他本地窗口）右键则收起并不拦截原输入，local Esc 保持仅收到时消费；无新增全局键盘权限。
+- 离屏合成测试以实际 NSHostingView 命中展开的 Session、Weekly（两点 y > 116），经过生产 local 路由、QuotaPanel.sendEvent 和实际 native menu 构造，确认入口在折叠前有效、回 B 且菜单用原 screen point。实际 NSMenu 项及可用状态也检查；Control-click 抽屉、外部原事件透传、收起态、AX ShowMenu 均通过。只将实际菜单 popup 调用替换为合成记录器，避免向真实桌面造成干扰，因此真实系统菜单追踪/焦点仍待本地检查。
+- 38 个 XCTest 0 failures；双架构 release、codesign/lipo、15 个原生离屏预览和两组合成入口通过。输出 `PASS: expanded Session/Weekly native right-click menu, Control-click drawer, external pass-through, collapsed and AX menu` 及原抽屉测试 PASS。未触及真实账户、安装版及系统设置。待 QA 第 2 轮复检；不推送、不安装、不合 main。

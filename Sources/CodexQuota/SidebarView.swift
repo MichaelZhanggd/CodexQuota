@@ -168,6 +168,11 @@ final class QuotaHitView: NSView {
         guard let model, window != nil else { return false }
         model.toggleDrawer(row); return true
     }
+    override func accessibilityPerformShowMenu() -> Bool {
+        guard let panel = window as? QuotaPanel else { return false }
+        return panel.presentContextMenu(at: convert(CGPoint(x: bounds.midX, y: bounds.midY), to: nil))
+    }
+
     private func point(_ event: NSEvent) -> CGPoint {
         window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation
     }

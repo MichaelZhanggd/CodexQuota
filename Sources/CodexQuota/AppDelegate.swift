@@ -6,6 +6,24 @@ import QuotaCore
 final class QuotaPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+    var onContextMenu: ((CGPoint) -> Void)?
+
+    @discardableResult
+    func presentContextMenu(at windowPoint: CGPoint) -> Bool {
+        guard let onContextMenu else { return false }
+        // The callback may shrink the panel immediately. Translate the mouse
+        // position into screen coordinates first, then consume this event.
+        let screenPoint = convertPoint(toScreen: windowPoint)
+        onContextMenu(screenPoint)
+        return true
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        let contextual = event.type == .rightMouseDown ||
+            (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+        if contextual, event.window === self, presentContextMenu(at: event.locationInWindow) { return }
+        super.sendEvent(event)
+    }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
@@ -13,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let tracker = WindowTracker()
     private var panel: QuotaPanel!
     private let drawerMonitor = ResetDrawerMonitor()
+    private let contextMenu = PanelContextMenu()
     // Only the collapsed logical frame participates in anchoring and persistence.
     private var logicalFrame = CGRect(origin: .zero, size: SidebarView.panelSize)
     private var flashEnd: DispatchWorkItem?
@@ -41,6 +60,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.becomesKeyOnlyIfNeeded = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.delegate = self
+        panel.onContextMenu = { [weak self] point in
+            guard let self else { return }
+            self.contextMenu.show(model: self.model, at: point)
+        }
         let host = NSHostingView(rootView: QuotaView(model: model))
         host.sizingOptions = [] // NSPanel owns the fixed size.
         panel.contentView = host

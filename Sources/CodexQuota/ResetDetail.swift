@@ -14,15 +14,8 @@ final class ResetDrawerMonitor {
         switch lifecycle.sync(expanded: expanded) {
         case .install:
             localInput = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]) { [weak panel, weak model] event in
-                guard let model, model.drawer.row != nil else { return event }
-                if event.type == .keyDown {
-                    if event.keyCode == 53 { model.receiveDrawerInput(.escape); return nil }
-                } else if event.type == .rightMouseDown {
-                    model.receiveDrawerInput(.menu)
-                } else {
-                    model.receiveDrawerInput(event.window === panel ? .insideClick : .outsideClick)
-                }
-                return event
+                guard let panel, let model else { return event }
+                return Self.routeLocal(event, panel: panel, model: model)
             }
             outsideInput = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak model] _ in
                 model?.receiveDrawerInput(.outsideClick)
@@ -30,6 +23,18 @@ final class ResetDrawerMonitor {
         case .remove: remove()
         case .none: break
         }
+    }
+
+    static func routeLocal(_ event: NSEvent, panel: NSWindow, model: AppModel) -> NSEvent? {
+        guard model.drawer.row != nil else { return event }
+        if event.type == .keyDown {
+            if event.keyCode == 53 { model.receiveDrawerInput(.escape); return nil }
+        } else {
+            // In-panel contextual clicks belong to QuotaPanel.sendEvent. Never
+            // close and rebase the window before it captures the screen point.
+            model.receiveDrawerInput(event.window === panel ? .insideClick : .outsideClick)
+        }
+        return event
     }
 
     private func remove() {

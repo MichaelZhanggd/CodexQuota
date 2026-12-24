@@ -9,23 +9,7 @@ struct QuotaView: View {
     var body: some View {
         SidebarView(model: model)
             .popover(isPresented: $model.settingsOpen, arrowEdge: .leading) { QuotaSettingsView(model: model) }
-            .contextMenu {
-                Button("组件设置…") { model.settingsOpen = true }
-                Button("立即刷新") { model.refresh() }
-                Button(model.isAttached ? "解除吸附" : "吸附当前 Codex") { model.toggleAttachment() }
-                    .disabled(!model.isAttached && !model.canAttach)
-                Divider()
-                modeMenu
-                Divider()
-                Button("收起到菜单栏") { model.onDismiss?() }
-            }
             .preferredColorScheme(model.theme.colorScheme)
-    }
-
-    @ViewBuilder private var modeMenu: some View {
-        ForEach(DisplayMode.allCases, id: \.rawValue) { mode in
-            Button { model.mode = mode } label: { Label(mode.title, systemImage: model.mode == mode ? "checkmark" : mode.symbol) }
-        }
     }
 
 }
