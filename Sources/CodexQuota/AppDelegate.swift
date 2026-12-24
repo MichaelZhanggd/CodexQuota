@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var flashEnd: DispatchWorkItem?
     private var statusItem: NSStatusItem!
     private var attachment: Attachment?
+    private var attachmentMemory = AttachmentMemory()
     private var wantsAttachment = true
     private var dragOrigin: CGPoint?
     private var dismissed = false
@@ -85,12 +86,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         wantsAttachment = defaults.object(forKey: "sidebar.wantsAttachment") == nil || defaults.bool(forKey: "sidebar.wantsAttachment")
         if let data = defaults.data(forKey: "sidebar.attachment") { attachment = try? JSONDecoder().decode(Attachment.self, from: data) }
         if wantsAttachment && attachment == nil { attachment = .centeredRight }
+        attachmentMemory = AttachmentMemory()
+        if !wantsAttachment, let data = defaults.data(forKey: "sidebar.attachmentMemory"),
+           let saved = try? JSONDecoder().decode(AttachmentMemory.self, from: data) { attachmentMemory = saved }
+        if !wantsAttachment { attachment = nil }
         model.isAttached = wantsAttachment && attachment != nil
     }
 
     private func saveAttachment() {
         UserDefaults.standard.set(wantsAttachment, forKey: "sidebar.wantsAttachment")
         UserDefaults.standard.set(attachment.flatMap { try? JSONEncoder().encode($0) }, forKey: "sidebar.attachment")
+        UserDefaults.standard.set(try? JSONEncoder().encode(attachmentMemory), forKey: "sidebar.attachmentMemory")
     }
 
     private func restoreFrame() {
@@ -139,7 +145,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func endDrag() {
         // A simple click must not replace the centered dock with a fixed offset.
-        guard let origin = dragOrigin, panel.frame.origin != origin else { dragOrigin = nil; return }
+        guard let origin = dragOrigin else { return }
+        // onDragStart occurs only once the user crosses the drag threshold.
+        attachmentMemory.userMoved()
+        guard panel.frame.origin != origin else { dragOrigin = nil; saveAttachment(); updatePanel(); return }
         dismissed = false
         tracker.poll()
         let match = tracker.windows.filter(\.visible).compactMap { window -> (CodexWindow, Attachment, CGFloat)? in
@@ -163,20 +172,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let currentFrame = panel.frame
         tracker.poll()
         guard let target = tracker.windows.first(where: \.visible) else { return }
-        attachment = Attachment.reattach(panel: currentFrame, target: target.frame,
-                                         screen: WindowTracker.screen(for: target.frame), nudgeDown: attachment == nil)
+        attachment = attachmentMemory.reattach(panel: currentFrame, target: target.frame, targetID: target.identity,
+                                                screen: WindowTracker.screen(for: target.frame))
         wantsAttachment = true
         model.isAttached = true
         tracker.select(target); saveAttachment(); updatePanel()
     }
 
     private func detach() {
+        guard wantsAttachment else { return }
+        attachmentMemory.userMoved()
         if let attachment, let target = tracker.selected {
             let screen = WindowTracker.screen(for: target.frame)
-            panel.setFrame(attachment.detachedFrame(from: panel.frame, target: target.frame, screen: screen), display: true)
+            let freeFrame = attachmentMemory.detach(anchor: attachment, from: panel.frame, target: target.frame,
+                                                    targetID: target.identity, screen: screen)
+            panel.setFrame(freeFrame, display: true)
         }
-        // Keep the last attachment as a persisted marker: toggling without moving
-        // must not apply the explicit reattach nudge again. A free drag clears it.
+        attachment = nil
         wantsAttachment = false; model.isAttached = false
         UserDefaults.standard.set(NSStringFromRect(panel.frame), forKey: "sidebar.panelFrame")
         saveAttachment(); updatePanel()

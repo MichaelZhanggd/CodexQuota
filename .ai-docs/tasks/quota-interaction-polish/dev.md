@@ -16,3 +16,10 @@
 - `"dist/Codex Quota.app/Contents/MacOS/CodexQuota" --render-previews "$PWD/dist/previews"`：12 个合成状态；PASS: synthetic AppKit row clicks, AX action, locked rejection and free drag。只向离屏测试视图投递鼠标事件，不向系统发布。人工看过输出的设置、Session 浅色、Weekly 深色、到点和无时间视图。
 - 尚未在用户的真实桌面试用：实际 Cmd/输入焦点与跨应用点击、原生 popover 的 Esc/第二行切换、完整 VoiceOver、减少动态效果下的肉眼反馈、在不同缩放/屏幕边缘的窗口跟随、Intel 运行。QA 需附相应本地核对步骤。不要运行会退出用户现有 App 的生命周期脚本。
 - 本轮只提交开发分支，待 QA/PM 通过才实际推送。
+
+# Dev 第 2 轮：QA-01
+根因：旧版仅记“已经下移”的标记，未维护绑定对象；解除时若为了退出两个邻近 snap 区域而退让两个方向，使用临时自由位置重猜边缘会变更原 edge/offset。QA 在 1440×900 内沿角落复现累计下移。改为独立 Codable AttachmentMemory：解除吸附记录真实 Attachment、目标进程 PID/启动时间/窗口 ID；移动后的自由位置仍然独立保存。显式吸附同一目标、期间未发生真实手动拖动时，恢复旧 attachment（包含 centered 和精确 offset）；实际跨阈值拖动清除此绑定，换目标或新进程则重新算最近边，按原规则仅左右边下偏 12pt。新的可选持久化字段兼容旧版偏好；原有吸附 offset 原样读取。
+
+- 先新增 QA 原矩形的回归及实际拖动/目标切换测试（原实现没有正确的记忆状态机）；再接入 AppDelegate 的 detach / endDrag / attachToCurrent 实际决策路径。连续四轮不拖动，每轮自由状态 Codable 序列化恢复后，right(0) 的 (1136,724) 完全不变；真实自由退让 (1096,684) 仍保留，不再误判为 top。拖动后测试 left 的新位置 y338（从 y350 下移 12）；其他窗口及复用 PID 但新启动时间都不返回原锚。
+- `swift test`：32 XCTest，0 failures；`./scripts/build.sh --universal`、`codesign --verify --strict` 成功，lipo 显示 x86_64 arm64；`--render-previews` 12 份及真实 AppKit 行离屏合成事件 PASS。`git diff --check` 无错误。
+- 无真实账号/已安装 App 操作。本地实机手势、焦点、实际多屏与 Intel 等剩余核对沿用 QA 清单。待 QA 第 2 轮复测。未推送、未合并。

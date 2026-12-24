@@ -19,6 +19,43 @@ public enum DisplayMode: String, CaseIterable, Codable {
     }
 }
 
+/// A window ID alone may outlive its owner; include the process's launch identity.
+public struct AttachmentTargetID: Codable, Equatable {
+    public let processID: Int32
+    public let launchDate: Date?
+    public let windowID: UInt32
+
+    public init(processID: Int32, launchDate: Date?, windowID: UInt32) {
+        self.processID = processID; self.launchDate = launchDate; self.windowID = windowID
+    }
+}
+
+/// A detach may automatically move the panel away from two neighboring edges.
+/// Remember the actual anchor independently of the temporary free frame.
+public struct AttachmentMemory: Codable, Equatable {
+    private struct SavedAnchor: Codable, Equatable {
+        let anchor: Attachment
+        let targetID: AttachmentTargetID
+    }
+    private var saved: SavedAnchor?
+    public init() {}
+
+    public mutating func detach(anchor: Attachment, from panel: CGRect, target: CGRect,
+                                targetID: AttachmentTargetID, screen: CGRect) -> CGRect {
+        saved = SavedAnchor(anchor: anchor, targetID: targetID)
+        return anchor.detachedFrame(from: panel, target: target, screen: screen)
+    }
+
+    public mutating func userMoved() { saved = nil }
+
+    public mutating func reattach(panel: CGRect, target: CGRect, targetID: AttachmentTargetID,
+                                  screen: CGRect) -> Attachment {
+        defer { saved = nil }
+        if let saved, saved.targetID == targetID { return saved.anchor }
+        return Attachment.reattach(panel: panel, target: target, screen: screen, nudgeDown: true)
+    }
+}
+
 public struct Attachment: Codable, Equatable {
     public enum Edge: String, Codable { case left, right, top, bottom }
     public var edge: Edge

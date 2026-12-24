@@ -3,6 +3,7 @@ import QuotaCore
 
 struct CodexWindow: Identifiable {
     let id: CGWindowID
+    let identity: AttachmentTargetID
     let frame: CGRect
     let visible: Bool
 }
@@ -54,7 +55,9 @@ final class WindowTracker {
                   let cg = CGRect(dictionaryRepresentation: bounds as CFDictionary),
                   cg.width >= 400, cg.height >= 250 else { return nil }
             let rect = CGRect(x: cg.minX, y: mainHeight - cg.maxY, width: cg.width, height: cg.height)
-            return CodexWindow(id: id, frame: rect,
+            return CodexWindow(id: id,
+                               identity: AttachmentTargetID(processID: app.processIdentifier, launchDate: app.launchDate, windowID: id),
+                               frame: rect,
                                visible: !app.isHidden && (info[kCGWindowIsOnscreen as String] as? Bool == true))
         }
         if selectedID == nil { selectedID = (windows.first(where: \.visible) ?? windows.first)?.id }
