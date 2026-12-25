@@ -97,9 +97,11 @@ if let index = args.firstIndex(of: "--render-previews"), args.count > index + 1 
         model.closeDrawer()
         if resetDetail { model.toggleDrawer(name.contains("weekly") ? .weekly : .session) }
         if settings { model.settingsOpen = true }
-        let previewScreen = CGRect(x: 0, y: 0, width: 1440, height: name == "settings-short" ? 325 : 900)
-        model.drawerHeight = DrawerGeometry.addedHeight(base: CGRect(origin: .zero, size: SidebarView.panelSize),
-                                                        section: model.drawer.section, screen: previewScreen)
+        let shortScreen = name == "settings-short"
+        let previewScreen = CGRect(x: 0, y: 0, width: 1440, height: shortScreen ? 325 : 900)
+        // Use a collapsed frame with actual space below it in the preview.
+        let previewBase = CGRect(origin: CGPoint(x: 900, y: shortScreen ? 209 : 600), size: SidebarView.panelSize)
+        model.drawerHeight = DrawerGeometry.addedHeight(base: previewBase, section: model.drawer.section, screen: previewScreen)
         let host = NSHostingView(rootView: QuotaView(model: model))
         host.frame = CGRect(origin: .zero, size: CGSize(width: SidebarView.panelSize.width,
                          height: SidebarView.panelSize.height + model.drawerHeight))

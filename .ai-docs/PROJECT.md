@@ -9,3 +9,5 @@
 新需求：`feat/inline-reset-drawer` 基于远端旧开发分支 `7ceaa74`，第 2 轮 QA/PM 通过开发分支门禁，产品验收提交 `8a8696d`，远端同名分支 SHA 核对一致后，即进入本地 AI 验收阶段。行内重置抽屉向上展开至 188pt，收起精确回到 116pt 基准；单选、外部/失焦关闭、原位置拖动与持久化保留；右键捕获屏幕点后折叠显示原生菜单。38 项 XCTest、双架构构建/签名、15 份原生合成预览、事件/菜单动作通过。真实桌面焦点与跨进程关闭、系统菜单追踪、动画/减少动态、VoiceOver、多屏/Intel/macOS13 等待本地 AI 验收，清单见 tasks/inline-reset-drawer/qa.md。此前两分支任务文档保留至合 main；不推旧分支、不合 main 或替换已安装 App。暂无新增 P1/P2。
 
 新需求：`feat/inline-settings-drawer` 基于 `322919c`，第 1 轮 QA/PM 通过开发分支门禁，产品验收提交 `0c9921f`，远端同名分支 SHA 核对一致后即进入本地 AI 验收阶段。设置从独立 popover 改为上下文下嵌限高滚动抽屉（448pt 优选），与 Session/Weekly 共有单一展开状态，B=296×116pt，原生表单原设置与持久化、原生选择器保护、旧锚点与手势均保留。42 项 XCTest、双架构构建/签名、17 份合成预览与 3 组入口检查、QA 独立额外菜单保护检查通过；真实桌面选择器追踪/外部焦点/滚轮、动画/减少动态、VoiceOver、多屏/Intel/macOS13 见 tasks/inline-settings-drawer/qa.md。用户已明确请求覆盖本机试用；Dev 在分支推送成功后备份原 App、安全替换并验证新 App 启动，保留用户设置。未合 main 的三个任务目录保留，待本地验收后合 main 时清理；不推旧分支、不改 main。暂无新增 P1/P2。
+
+新需求（进行中）：`fix/settings-drawer-downward` 基于已确认远端 `6caefaa`。仅设置抽屉改为向下展开，普通位置三行头部原位；下方空间不足限高滚动，只有不足最小可用高度时最少量暂时上移展示框。B=296×116pt、原设置控件/状态/原生菜单保护保持；Session/Weekly 原72pt向上展开不改。几何定量与验收见 tasks/settings-drawer-downward/pm.md。保留前三个未合main需求文档，旧分支和已安装版不动。

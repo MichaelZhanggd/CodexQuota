@@ -16,6 +16,22 @@ func checkSettingsInputs(host: NSView, window: NSWindow, model: AppModel, defaul
         }
         return view
     }
+    func headRects() throws -> [CGRect] {
+        let rows = views(host).compactMap { $0 as? QuotaHitView }
+        guard let session = rows.first(where: { $0.row == .session }),
+              let weekly = rows.first(where: { $0.row == .weekly }) else {
+            throw NSError(domain: "SettingsPreview", code: 8, userInfo: [NSLocalizedDescriptionKey: "Missing quota heads"])
+        }
+        let context: ContextHitView = try find(ContextHitView.self)
+        return [session, weekly, context].map { window.convertToScreen($0.convert($0.bounds, to: nil)) }
+    }
+    func requireHeads(_ expected: [CGRect], dy: [CGFloat]) throws {
+        let actual = try headRects()
+        for (i, rect) in actual.enumerated() {
+            let moved = expected[i].offsetBy(dx: 0, dy: dy[i])
+            try require(rect == moved, "Header \(i) moved incorrectly: \(rect) / \(moved)")
+        }
+    }
     func settle() async throws {
         try await Task.sleep(nanoseconds: 220_000_000)
         host.layoutSubtreeIfNeeded(); window.displayIfNeeded()
@@ -50,6 +66,9 @@ func checkSettingsInputs(host: NSView, window: NSWindow, model: AppModel, defaul
     let savedAppearance = window.appearance
     var lifecycle = DrawerMonitorState()
     var installs = 0, removes = 0, hidden = 0
+    var lockedShakes = 0, dragStarts = 0, dragEnds = 0
+    model.onLockedDrag = { lockedShakes += 1 }
+    model.onDragStart = { dragStarts += 1 }; model.onDragEnd = { dragEnds += 1 }
     let sync = {
         switch lifecycle.sync(expanded: model.drawer.isExpanded) {
         case .install: installs += 1
@@ -79,6 +98,7 @@ func checkSettingsInputs(host: NSView, window: NSWindow, model: AppModel, defaul
     defer {
         model.closeDrawer()
         model.onDrawerChange = nil; model.onDisplayPreferencesChange = nil; model.onAttach = nil; model.onDetach = nil; model.onDismiss = nil
+        model.onLockedDrag = nil; model.onDragStart = nil; model.onDragEnd = nil
         model.theme = savedTheme; model.mode = savedMode; model.interval = savedInterval
         model.snapshot = savedSnapshot; model.selectedBucketID = savedBucket; model.localContextEnabled = savedContext
         model.isAttached = true; model.canAttach = true; model.isLockedToWindow = true
@@ -86,20 +106,29 @@ func checkSettingsInputs(host: NSView, window: NSWindow, model: AppModel, defaul
         window.appearance = savedAppearance; window.setFrame(original, display: false)
     }
     model.snapshot = try QuotaSnapshot.decode(Data(#"{"rateLimitsByLimitId":{"codex":{"limitName":"Codex","primary":{"usedPercent":26},"secondary":{"usedPercent":14}},"other":{"limitName":"另一额度","primary":{"usedPercent":44}}},"rateLimitResetCredits":{"availableCount":2}}"#.utf8))
+    let originalHeads = try headRects()
     try click(find(ContextHitView.self)); try await settle()
     try require(model.settingsOpen && window.frame.height == original.height + DrawerGeometry.settingsHeight &&
-                window.frame.minY == original.minY, "Settings did not open in the same panel upwards")
+                window.frame.minY == original.minY - DrawerGeometry.settingsHeight && window.frame.maxY == original.maxY,
+                "Settings did not open downwards at the original header")
+    try requireHeads(originalHeads, dy: [0,0,0])
     let session = views(host).compactMap { $0 as? QuotaHitView }.first { $0.row == .session }!
     try click(session); try await settle()
-    try require(model.drawer.row == .session && installs == 1 && removes == 0, "Settings → Session was not a direct switch")
+    try require(model.drawer.row == .session && installs == 1 && removes == 0 &&
+                window.frame.minY == original.minY && window.frame.height == 188, "Settings → Session did not preserve upward direct switch")
+    try requireHeads(originalHeads, dy: [72,0,0])
     try click(find(ContextHitView.self)); try await settle()
     try require(model.settingsOpen && installs == 1 && removes == 0, "Session → Settings stacked monitors")
+    try requireHeads(originalHeads, dy: [0,0,0])
     let weekly = views(host).compactMap { $0 as? QuotaHitView }.first { $0.row == .weekly }!
     try click(weekly); try await settle()
-    try require(model.drawer.row == .weekly && installs == 1, "Settings → Weekly failed")
+    try require(model.drawer.row == .weekly && installs == 1 && window.frame.minY == original.minY &&
+                window.frame.height == 188, "Settings → Weekly did not preserve upward direct switch")
+    try requireHeads(originalHeads, dy: [72,72,0])
     try click(find(ContextHitView.self)); try await settle()
     try click(find(ContextHitView.self)); try await settle()
     try require(!model.drawer.isExpanded && window.frame == base, "Repeated Context did not close settings")
+    try requireHeads(originalHeads, dy: [0,0,0])
     let context: ContextHitView = try find(ContextHitView.self)
     try require(context.accessibilityPerformPress(), "Context AX action unavailable")
     try await settle()
@@ -186,12 +215,48 @@ func checkSettingsInputs(host: NSView, window: NSWindow, model: AppModel, defaul
     try require(!model.drawer.isExpanded && window.frame == base && installs == removes && !model.isTrackingSettingsMenu,
                 "Deferred external dismissal did not restore current base")
 
-    // Verify a short visible screen allows scrolling the actual document view
-    // to the bottom while the fixed Done button remains outside the scroller.
-    base = original
-    screen = CGRect(x: original.minX - 1000, y: original.minY - 100, width: 2000, height: 325)
+    // Partial and bottom-edge space, absolute head coordinates and drag
+    // originating from the real collapsed frame even when presentation shifted.
+    base = original; sync(); try await settle()
+    func dragQuota(locked: Bool) throws {
+        model.isLockedToWindow = locked
+        let view = views(host).compactMap { $0 as? QuotaHitView }.first { $0.row == .session }!
+        let start = window.convertPoint(toScreen: view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil))
+        let end = CGPoint(x: start.x + 12, y: start.y + 8)
+        func event(_ type: NSEvent.EventType, _ point: CGPoint) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: window.convertPoint(fromScreen: point), modifierFlags: [],
+                               timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                               context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        }
+        view.mouseDown(with: event(.leftMouseDown, start))
+        view.mouseDragged(with: event(.leftMouseDragged, end))
+        view.mouseUp(with: event(.leftMouseUp, end))
+        try require(!model.drawer.isExpanded && window.frame == (locked ? base : base.offsetBy(dx: 12, dy: 8)),
+                    "Drag should first restore B, not use the settings presentation origin")
+    }
+    screen = CGRect(x: original.minX - 1000, y: original.minY - 250, width: 2000, height: 1000)
     try click(find(ContextHitView.self)); try await settle()
-    try require(window.frame.height == 325 && screen.contains(window.frame), "Short screen clipped settings window")
+    try require(window.frame.height == 366 && window.frame.maxY == original.maxY, "Partial space should shorten rather than move header")
+    try requireHeads(originalHeads, dy: [0,0,0])
+    try dragQuota(locked: false); sync(); try await settle()
+    try require(dragStarts == 1 && dragEnds == 1, "Partial free drag did not complete exactly once")
+
+    screen = CGRect(x: original.minX - 1000, y: original.minY - 50, width: 2000, height: 325)
+    try click(find(ContextHitView.self)); try await settle()
+    try require(window.frame.height == 276 && window.frame.minY == screen.minY &&
+                window.frame.maxY == original.maxY + 110 && screen.contains(window.frame), "Bottom edge did not minimally retreat")
+    try requireHeads(originalHeads, dy: [110,110,110])
+    try dragQuota(locked: true); try await settle()
+    try require(lockedShakes == 1 && dragStarts == 1 && dragEnds == 1, "Locked edge drag did not shake exactly once")
+    try click(find(ContextHitView.self)); try await settle()
+    try dragQuota(locked: false); sync(); try await settle()
+    try require(dragStarts == 2 && dragEnds == 2 && window.frame == base, "Bottom-edge free drag failed")
+    model.isLockedToWindow = true
+
+    // The minimum useful settings viewport still scrolls all the way to the
+    // footer while the fixed Done button remains outside the scroller.
+    try click(find(ContextHitView.self)); try await settle()
+    try require(window.frame.height == 276 && screen.contains(window.frame), "Short screen clipped settings window")
     let scroll: NSScrollView = try find(NSScrollView.self)
     guard let document = scroll.documentView else { throw NSError(domain: "SettingsPreview", code: 5) }
     let done: NSButton = try find(NSButton.self, label: "完成")
@@ -223,5 +288,5 @@ func checkSettingsInputs(host: NSView, window: NSWindow, model: AppModel, defaul
     let reloaded = AppModel(defaults: defaults)
     try require(reloaded.theme == .dark && reloaded.mode == .normal && reloaded.interval == 120 &&
                 !reloaded.drawer.isExpanded, "Old preference keys or closed-on-launch regression")
-    print("PASS: three drawer entrances/switching, native form actions, menu cancel/protection, attachment base, short-screen scroll/footer, fixture login/quit and preferences")
+    print("PASS: downward settings (fixed heads/full/partial, minimal bottom retreat), upward Session/Weekly unchanged, drag from B and native controls/menu/scroll/footer/fixtures")
 }

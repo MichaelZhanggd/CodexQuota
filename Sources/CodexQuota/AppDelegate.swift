@@ -175,6 +175,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let screen = WindowTracker.screen(for: logicalFrame)
         let frame = DrawerGeometry.displayFrame(base: logicalFrame, section: model.drawer.section, screen: screen)
         let height = frame.height - logicalFrame.height
+        // A physically impossible viewport must not claim settings are open.
+        if model.settingsOpen && height <= 0 { model.closeDrawer(); return }
         if model.drawerHeight != height { model.drawerHeight = height }
         if frame != panel.frame { panel.setFrame(frame, display: true) }
     }

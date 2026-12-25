@@ -28,10 +28,18 @@ public struct ResetDrawerState: Equatable {
 public enum DrawerGeometry {
     public static let height: CGFloat = 72
     public static let settingsHeight: CGFloat = 448
+    public static let minimumSettingsHeight: CGFloat = 160
 
     public static func addedHeight(base: CGRect, section: DrawerSection?, screen: CGRect) -> CGFloat {
         switch section {
-        case .settings: return max(0, min(settingsHeight, screen.height - base.height))
+        case .settings:
+            // AppKit's y axis points up. Use the room *below* the collapsed
+            // panel first, reducing the scroll viewport rather than moving its
+            // three-row header. Only the minimum useful viewport may retreat.
+            let preferred = min(settingsHeight, max(0, screen.height - base.height))
+            let minimum = min(minimumSettingsHeight, preferred)
+            let freeBelow = max(0, base.minY - screen.minY)
+            return min(preferred, max(freeBelow, minimum))
         case .reset: return height
         case nil: return 0
         }
@@ -40,7 +48,8 @@ public enum DrawerGeometry {
     public static func displayFrame(base: CGRect, section: DrawerSection?, screen: CGRect) -> CGRect {
         let added = addedHeight(base: base, section: section, screen: screen)
         guard added > 0 else { return base }
-        return Attachment.fit(CGRect(origin: base.origin, size: CGSize(width: base.width, height: base.height + added)), in: screen)
+        let origin = section == .settings ? CGPoint(x: base.minX, y: base.minY - added) : base.origin
+        return Attachment.fit(CGRect(origin: origin, size: CGSize(width: base.width, height: base.height + added)), in: screen)
     }
     /// The displayed frame is never used to reconstruct the base. At the top of
     /// a screen we move only the transient displayed rectangle enough to fit.
