@@ -17,4 +17,4 @@
 - 双主题实图、短屏与合成长错误/多额度实图人工核对；高亮上下文、标题/完成清楚、行宽对齐、固定高度，短屏留滚动提示。
 - `git diff --check` 通过。
 - 未进行：真实跨进程鼠标关闭、键盘焦点/系统原生菜单跟踪（选中、取消、再次打开、先 Esc 取消菜单再 Esc 收起）、实机滚轮和拖动、真实减弱动态及 VoiceOver/多屏/Intel/macOS 13；请 QA 独立核对后按本地 AI 清单续验。没有读取实际额度或真实偏好域；预览使用临时 UserDefaults、合成 quota、假本地读取和假登录/系统设置/退出。
-- 本轮仅独立开发分支提交，不推送/不安装/不合 main，等待 QA/PM。
+- QA 与 PM 第 1 轮终验通过（产品 0c9921f，见 qa.md/pm.md），允许进入开发分支交付。执行 `git push -u origin feat/inline-settings-drawer`，核对远端 refs/heads/feat/inline-settings-drawer 与 HEAD 一致后才确认交付。用户已明确授权在远端交付成功后备份上一版并安全安装本版；保留应用 ID/设置及可回滚性，不改 main 或其他开发分支。
