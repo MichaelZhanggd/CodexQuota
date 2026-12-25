@@ -31,6 +31,15 @@ enum PanelTheme: String, CaseIterable {
     }
 }
 
+struct SettingsSystemActions {
+    var loginStatus: () -> SMAppService.Status = { SMAppService.mainApp.status }
+    var setLogin: (Bool) throws -> Void = { enabled in
+        if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+    }
+    var openLoginSettings: () -> Void = { SMAppService.openSystemSettingsLoginItems() }
+    var quit: () -> Void = { NSApp.terminate(nil) }
+}
+
 final class AppModel: ObservableObject {
     @Published var snapshot: QuotaSnapshot?
     @Published var updatedAt: Date?
@@ -59,26 +68,60 @@ final class AppModel: ObservableObject {
     @Published var selectedBucketID = "codex" { didSet { onData?() } }
     @Published var loginEnabled = false
     @Published var loginMessage: String?
-    @Published var settingsOpen = false {
-        didSet { if settingsOpen { closeDrawer() } }
-    }
     @Published private(set) var drawer = ResetDrawerState()
+    @Published var drawerHeight: CGFloat = 0
+    private var menuProtection = SettingsMenuProtection()
+    private var menuEpoch: UInt64 = 0
+    private func resetMenuProtection() {
+        menuEpoch &+= 1
+        menuProtection.reset()
+    }
+    var isTrackingSettingsMenu: Bool { menuProtection.isTracking }
+    var settingsOpen: Bool {
+        get { drawer.section == .settings }
+        set {
+            if newValue {
+                guard !settingsOpen else { return }
+                resetMenuProtection()
+                drawer.openSettings()
+                onDrawerChange?()
+            } else if settingsOpen { closeDrawer() }
+        }
+    }
     var onDrawerChange: (() -> Void)?
 
     func toggleDrawer(_ row: ResetRow) {
-        guard !settingsOpen else { return }
+        resetMenuProtection()
         drawer.toggle(row)
         onDrawerChange?()
     }
 
+    func toggleSettings() {
+        resetMenuProtection()
+        drawer.toggleSettings()
+        onDrawerChange?()
+    }
+
     func closeDrawer() {
-        guard drawer.row != nil else { return }
+        guard drawer.isExpanded else { return }
+        resetMenuProtection()
         drawer.close()
         onDrawerChange?()
     }
 
+    func beginSettingsMenu() -> UInt64? {
+        guard settingsOpen else { return nil }
+        menuProtection.begin()
+        return menuEpoch
+    }
+
+    func endSettingsMenu(_ epoch: UInt64?) {
+        guard epoch == menuEpoch else { return }
+        if menuProtection.end() { closeDrawer() }
+    }
+
     func receiveDrawerInput(_ input: DrawerInput) {
-        if input.shouldClose { closeDrawer() }
+        if menuProtection.shouldClose(for: input) { closeDrawer() }
     }
     var onLockedDrag: (() -> Void)?
     @Published var lockFlash = false
@@ -92,12 +135,18 @@ final class AppModel: ObservableObject {
     var onDragEnd: (() -> Void)?
     var onDismiss: (() -> Void)?
     private let defaults: UserDefaults
+    private let settingsSystem: SettingsSystemActions
+    // Tests supply a fixture reader; production keeps the existing local fallback.
+    private let localUsageReader: (() -> ContextUsage?)?
     private var client: QuotaClient?
     private var refreshTimer: Timer?
     private var workspaceObservers: [NSObjectProtocol] = []
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, settingsSystem: SettingsSystemActions = .init(),
+         localUsageReader: (() -> ContextUsage?)? = nil) {
         self.defaults = defaults
+        self.settingsSystem = settingsSystem
+        self.localUsageReader = localUsageReader
         localContextEnabled = defaults.bool(forKey: "localContextEnabled")
         mode = DisplayMode(rawValue: defaults.string(forKey: "mode") ?? "") ?? .always
         let saved = defaults.double(forKey: "interval")
@@ -176,7 +225,10 @@ final class AppModel: ObservableObject {
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
         let sessions = home.appendingPathComponent("sessions", isDirectory: true)
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let usage = ContextUsage.latest(in: sessions)
+            guard let self else { return }
+            let usage: ContextUsage?
+            if let reader = self.localUsageReader { usage = reader() }
+            else { usage = ContextUsage.latest(in: sessions) }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.contextRequest == request else { return }
                 self.localContext = usage
@@ -191,20 +243,31 @@ final class AppModel: ObservableObject {
     }
 
     func updateLoginStatus() {
-        loginEnabled = SMAppService.mainApp.status == .enabled
-        if SMAppService.mainApp.status == .requiresApproval { loginMessage = "请在系统登录项中允许 Codex Quota。" }
+        let status = settingsSystem.loginStatus()
+        loginEnabled = status == .enabled
+        if status == .requiresApproval { loginMessage = "请在系统登录项中允许 Codex Quota。" }
     }
 
     func setLogin(_ enabled: Bool) {
         do {
-            if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            try settingsSystem.setLogin(enabled)
             loginMessage = nil
             updateLoginStatus()
-            if SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+            if settingsSystem.loginStatus() == .requiresApproval { openLoginSettings() }
         } catch {
             loginMessage = "设置未生效，请在系统设置 → 通用 → 登录项中管理。"
             updateLoginStatus()
         }
+    }
+
+    func openLoginSettings() {
+        closeDrawer()
+        settingsSystem.openLoginSettings()
+    }
+
+    func quitFromSettings() {
+        closeDrawer()
+        settingsSystem.quit()
     }
 
     static func codexExecutable() -> URL? {

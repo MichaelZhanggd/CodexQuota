@@ -30,10 +30,13 @@ struct SidebarView: View {
             .padding(.bottom, 11)
             Rectangle().fill(ink.opacity(dark ? 0.18 : 0.11)).frame(height: 1)
             contextRow.padding(.vertical, 8)
+            if model.settingsOpen {
+                QuotaSettingsView(model: model, ink: ink, warning: warning)
+            }
         }
         .font(.system(size: 12, weight: .regular, design: .monospaced))
         .lineLimit(1)
-        .frame(width: Self.panelSize.width, height: Self.panelSize.height + (model.drawer.row == nil ? 0 : DrawerGeometry.height))
+        .frame(width: Self.panelSize.width, height: Self.panelSize.height + model.drawerHeight)
         .background(surface)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay {
@@ -90,8 +93,7 @@ struct SidebarView: View {
         let missing = model.localContextEnabled ? "—" : "点击设置"
         let help = model.liveContext != nil ? "Codex 最近推送的上下文用量" :
             (model.localContextEnabled ? "最近更新的本地会话，可能不是前台窗口" : "未收到实时用量。点此可选择读取最近的本地会话。")
-        return Button { model.settingsOpen.toggle() } label: {
-            HStack(spacing: 10) {
+        return HStack(spacing: 10) {
                 Text("上下文").foregroundStyle(muted).fixedSize()
                 bar(fill: usage?.fraction, tint: muted)
                 Text(usage?.label ?? missing)
@@ -104,14 +106,10 @@ struct SidebarView: View {
             .background(ink.opacity(hovering || model.settingsOpen ? 0.085 : 0.045),
                         in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        .accessibilityHidden(true)
+        .overlay { ContextRowInput(model: model, hint: help, value: usage?.label ?? "暂无读数") }
         .padding(.horizontal, 8)
         .onHover { hovering = $0 }
-        .help(help + "\n点击打开组件设置")
-        .accessibilityLabel("上下文，打开组件设置")
-        .accessibilityValue(Text(usage?.label ?? "暂无读数"))
-        .accessibilityHint(Text(help))
     }
 
     private func bar(fill: Double?, tint: Color, marker: Double? = nil) -> some View {
@@ -131,6 +129,43 @@ struct SidebarView: View {
         }
         .frame(height: 10)
         .accessibilityHidden(true)
+    }
+}
+
+private struct ContextRowInput: NSViewRepresentable {
+    @ObservedObject var model: AppModel
+    let hint: String
+    let value: String
+    func makeNSView(context: Context) -> ContextHitView { ContextHitView() }
+    func updateNSView(_ view: ContextHitView, context: Context) {
+        view.model = model
+        view.toolTip = hint + (model.settingsOpen ? "\n点击收起组件设置" : "\n点击展开组件设置")
+        view.setAccessibilityElement(true)
+        view.setAccessibilityRole(.button)
+        view.setAccessibilityLabel("上下文，\(model.settingsOpen ? "收起" : "展开")组件设置")
+        view.setAccessibilityValue(value)
+        view.setAccessibilityHelp(hint)
+    }
+}
+
+final class ContextHitView: NSView {
+    weak var model: AppModel?
+    private var pressed = false
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var needsPanelToBecomeKey: Bool { false }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+    override func mouseDown(with event: NSEvent) { pressed = true }
+    override func mouseUp(with event: NSEvent) {
+        defer { pressed = false }
+        if pressed && bounds.contains(convert(event.locationInWindow, from: nil)) { model?.toggleSettings() }
+    }
+    override func accessibilityPerformPress() -> Bool {
+        guard let model else { return false }
+        model.toggleSettings(); return true
+    }
+    override func accessibilityPerformShowMenu() -> Bool {
+        guard let panel = window as? QuotaPanel else { return false }
+        return panel.presentContextMenu(at: convert(CGPoint(x: bounds.midX, y: bounds.midY), to: nil))
     }
 }
 

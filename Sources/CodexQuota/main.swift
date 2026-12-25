@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import ServiceManagement
 import QuotaCore
 
 signal(SIGPIPE, SIG_IGN)
@@ -41,7 +42,12 @@ if let index = args.firstIndex(of: "--render-previews"), args.count > index + 1 
     let suite = "io.github.MichaelZhanggd.CodexQuota.preview.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
-    let model = AppModel(defaults: defaults)
+    var fixtureLoginStatus: SMAppService.Status = .notRegistered
+    var fixtureOpenedLogin = 0, fixtureQuit = 0
+    let fixtureActions = SettingsSystemActions(loginStatus: { fixtureLoginStatus }, setLogin: { enabled in
+        fixtureLoginStatus = enabled ? .enabled : .notRegistered
+    }, openLoginSettings: { fixtureOpenedLogin += 1 }, quit: { fixtureQuit += 1 })
+    let model = AppModel(defaults: defaults, settingsSystem: fixtureActions, localUsageReader: { nil })
     // Preview fixtures only. This path never runs during normal app startup.
     let now = Date().timeIntervalSince1970
     model.updatedAt = Date(); model.attachmentLabel = "已吸附"
@@ -58,6 +64,8 @@ if let index = args.firstIndex(of: "--render-previews"), args.count > index + 1 
         ("sidebar-full", .dark, 0, 0),
         ("settings-light", .light, 26, 14),
         ("settings-dark", .dark, 26, 14),
+        ("settings-short", .light, 26, 14),
+        ("settings-long", .dark, 26, 14),
         ("drawer-session-light", .light, 26, 14),
         ("drawer-weekly-dark", .dark, 26, 14),
         ("drawer-session-dark", .dark, 26, 14),
@@ -74,6 +82,13 @@ if let index = args.firstIndex(of: "--render-previews"), args.count > index + 1 
         if name == "sidebar-empty" || name == "drawer-unknown" { model.snapshot = nil }
         model.liveContext = name != "sidebar-empty" ? ContextUsage(used: 145000, capacity: 475000) : nil
         model.error = name == "sidebar-stale" || name == "drawer-stale" ? "预览：连接已中断" : nil
+        model.loginMessage = nil
+        fixtureLoginStatus = .notRegistered
+        if name == "settings-long" {
+            model.snapshot = try QuotaSnapshot.decode(Data(#"{"rateLimitsByLimitId":{"codex":{"limitName":"Codex","primary":{"usedPercent":26},"secondary":{"usedPercent":14}},"alternate":{"limitName":"其他额度类型","primary":{"usedPercent":44}}},"rateLimitResetCredits":{"availableCount":2}}"#.utf8))
+            model.error = "合成状态：暂时无法连接额度服务。请在网络恢复后点击立即刷新，组件会自动重试。"
+            fixtureLoginStatus = .requiresApproval
+        }
         model.theme = theme
         guard AppModel(defaults: defaults).theme == theme else {
             fputs("Cannot restore selected theme\n", stderr); exit(1)
@@ -81,12 +96,13 @@ if let index = args.firstIndex(of: "--render-previews"), args.count > index + 1 
         model.canAttach = true; model.isAttached = true; model.isLockedToWindow = true
         model.closeDrawer()
         if resetDetail { model.toggleDrawer(name.contains("weekly") ? .weekly : .session) }
-        let host = NSHostingView(rootView: Group {
-            if settings { QuotaSettingsView(model: model).background(Color(nsColor: .windowBackgroundColor)) }
-            else { QuotaView(model: model) }
-        })
-        host.frame = CGRect(origin: .zero, size: settings ? host.fittingSize : CGSize(width: SidebarView.panelSize.width,
-                         height: SidebarView.panelSize.height + (resetDetail ? DrawerGeometry.height : 0)))
+        if settings { model.settingsOpen = true }
+        let previewScreen = CGRect(x: 0, y: 0, width: 1440, height: name == "settings-short" ? 325 : 900)
+        model.drawerHeight = DrawerGeometry.addedHeight(base: CGRect(origin: .zero, size: SidebarView.panelSize),
+                                                        section: model.drawer.section, screen: previewScreen)
+        let host = NSHostingView(rootView: QuotaView(model: model))
+        host.frame = CGRect(origin: .zero, size: CGSize(width: SidebarView.panelSize.width,
+                         height: SidebarView.panelSize.height + model.drawerHeight))
         host.sizingOptions = []
         let window = QuotaPanel(contentRect: host.frame, styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
@@ -104,15 +120,20 @@ if let index = args.firstIndex(of: "--render-previews"), args.count > index + 1 
             (view.toolTip?.contains("剩余") == true ? 1 : 0)
                 + view.subviews.reduce(0) { $0 + quotaTooltipCount($1) }
         }
-        guard settings || quotaTooltipCount(host) >= 2 else {
+        guard quotaTooltipCount(host) >= 2 else {
             fputs("Missing native quota tooltips\n", stderr); exit(1)
         }
-        guard settings || host.bounds.size == CGSize(width: SidebarView.panelSize.width,
-              height: SidebarView.panelSize.height + (resetDetail ? DrawerGeometry.height : 0)) else {
+        guard host.bounds.size == CGSize(width: SidebarView.panelSize.width,
+              height: SidebarView.panelSize.height + model.drawerHeight) else {
             fputs("Unexpected sidebar size\n", stderr); exit(1)
         }
         if name == "sidebar-light" {
             try await checkSyntheticInputs(host: host, window: window, model: model)
+            try await Task.sleep(nanoseconds: 250_000_000)
+            host.layoutSubtreeIfNeeded()
+            try await checkSettingsInputs(host: host, window: window, model: model, defaults: defaults,
+                                          setLoginFixture: { fixtureLoginStatus = $0 },
+                                          systemActionCounts: { (fixtureOpenedLogin, fixtureQuit) })
             try await Task.sleep(nanoseconds: 200_000_000)
             host.layoutSubtreeIfNeeded()
         }

@@ -7,3 +7,5 @@
 当前：feat/quota-interaction-polish，第 2 轮 PM / QA 通过开发分支交付门禁；远端同名分支提交经核对后，即进入本地 AI 验收阶段。优化位置模式下拉、左右吸附下偏且锚点非累积、锁定横摇/减弱动态反馈、Session/Weekly 单击重置详情；产品验收提交 8373aca。32 项 XCTest、双架构构建/签名、12 份合成预览通过。实机焦点/关闭、多屏、VoiceOver、减弱动态、Intel/macOS 13 见 tasks/quota-interaction-polish/qa.md。保留任务目录待合 main 时清理；不合 main、不替换已安装 App、不增加常驻第四行或额外服务。暂无 P1/P2。
 
 新需求：`feat/inline-reset-drawer` 基于远端旧开发分支 `7ceaa74`，第 2 轮 QA/PM 通过开发分支门禁，产品验收提交 `8a8696d`，远端同名分支 SHA 核对一致后，即进入本地 AI 验收阶段。行内重置抽屉向上展开至 188pt，收起精确回到 116pt 基准；单选、外部/失焦关闭、原位置拖动与持久化保留；右键捕获屏幕点后折叠显示原生菜单。38 项 XCTest、双架构构建/签名、15 份原生合成预览、事件/菜单动作通过。真实桌面焦点与跨进程关闭、系统菜单追踪、动画/减少动态、VoiceOver、多屏/Intel/macOS13 等待本地 AI 验收，清单见 tasks/inline-reset-drawer/qa.md。此前两分支任务文档保留至合 main；不推旧分支、不合 main 或替换已安装 App。暂无新增 P1/P2。
+
+新需求（进行中）：`feat/inline-settings-drawer` 基于已验证远端旧分支 `322919c`，将设置从外悬 popover 改为同一面板「上下文」下方限高可滚动抽屉，与两种重置详情共用单一展开状态，保留原有设置控件与即时生效行为。验收基线见 tasks/inline-settings-drawer/pm.md。逻辑 B 仍为 296×116pt；展开高度、选择器菜单跟踪和关闭输入不得污染持久化锚点。未合 main 的两项历史需求文档均保留；不影响已安装版本。暂无新增 P1/P2。

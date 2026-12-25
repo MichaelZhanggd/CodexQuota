@@ -49,12 +49,14 @@ func checkSyntheticInputs(host: NSView, window: NSWindow, model: AppModel) async
     model.onDrawerChange = {
         // Use the exact production geometry/state; no real global monitor
         // registration during an offscreen synthetic test.
-        switch lifecycle.sync(expanded: model.drawer.row != nil) {
+        switch lifecycle.sync(expanded: model.drawer.isExpanded) {
         case .install: installs += 1
         case .remove: removals += 1
         case .none: break
         }
-        window.setFrame(DrawerGeometry.displayFrame(base: original, expanded: model.drawer.row != nil, screen: screen), display: true)
+        let frame = DrawerGeometry.displayFrame(base: original, section: model.drawer.section, screen: screen)
+        model.drawerHeight = frame.height - original.height
+        window.setFrame(frame, display: true)
     }
     model.onLockedDrag = { shakes += 1 }
     model.onDragStart = { begins += 1 }; model.onDragEnd = { ends += 1 }

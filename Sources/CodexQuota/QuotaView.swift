@@ -1,86 +1,140 @@
 import AppKit
 import SwiftUI
-import ServiceManagement
 import QuotaCore
 
 struct QuotaView: View {
     @ObservedObject var model: AppModel
-
     var body: some View {
         SidebarView(model: model)
-            .popover(isPresented: $model.settingsOpen, arrowEdge: .leading) { QuotaSettingsView(model: model) }
             .preferredColorScheme(model.theme.colorScheme)
     }
-
 }
 
 struct QuotaSettingsView: View {
     @ObservedObject var model: AppModel
+    let ink: Color
+    let warning: Color
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var visible = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack { Text("组件设置").font(.system(size: 14, weight: .semibold)); Spacer(); Button("完成") { model.settingsOpen = false }.buttonStyle(.plain) }
-            VStack(alignment: .leading, spacing: 6) {
-                Text("主题").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                Picker("主题", selection: $model.theme) {
-                    ForEach(PanelTheme.allCases, id: \.self) { theme in
-                        Text(theme.title).tag(theme)
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "slider.horizontal.3").foregroundStyle(ink.opacity(0.72)).accessibilityHidden(true)
+                Text("组件设置").font(.system(size: 13, weight: .semibold))
+                Spacer()
+                if model.drawerHeight < DrawerGeometry.settingsHeight || (model.snapshot?.buckets.count ?? 0) > 1 ||
+                    model.loginMessage != nil || model.error != nil {
+                    Label("可滚动", systemImage: "arrow.up.arrow.down")
+                        .font(.system(size: 9)).foregroundStyle(ink.opacity(0.72))
+                }
+                SettingsActionButton(title: "完成", quiet: true) { model.closeDrawer() }
+                    .frame(width: 45, height: 21)
+            }
+            .padding(.horizontal, 11)
+            .frame(height: 34)
+            line
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(alignment: .leading, spacing: 9) {
+                    Text("主题").font(.system(size: 11, weight: .semibold)).foregroundStyle(ink.opacity(0.72))
+                    SettingsThemeControl(selection: model.theme) { model.theme = $0 }
+                        .frame(height: 23)
+                    line
+                    switchRow("读取最近本地会话的上下文", isOn: model.localContextEnabled) { model.localContextEnabled = $0 }
+                    help("仅在缺少实时读数时补充。在本机读取最近会话日志末尾的用量，不保存或上传；可能与前台会话不同。")
+                    if (model.snapshot?.buckets.count ?? 0) > 1 {
+                        pickerRow("额度类型", choices: (model.snapshot?.buckets ?? []).map {
+                            .init(id: $0.id, title: $0.limitName ?? $0.id)
+                        }, selected: model.bucket?.id ?? model.selectedBucketID) { model.selectedBucketID = $0 }
+                    }
+                    pickerRow("显示模式", choices: DisplayMode.allCases.map { .init(id: $0.rawValue, title: $0.title) },
+                              selected: model.mode.rawValue) { if let mode = DisplayMode(rawValue: $0) { model.mode = mode } }
+                    help(model.mode == .follow ? "跟随 Codex 移动与显隐；切换到其他应用时收起。" :
+                        (model.mode == .always ? "Codex 最小化或隐藏后，组件仍置顶显示。" : "作为普通窗口显示，不覆盖其他应用。"))
+                    pickerRow("窗口位置", choices: [.init(id: "attached", title: "吸附当前 Codex", enabled: model.canAttach),
+                                                    .init(id: "free", title: "自由移动")],
+                              selected: model.isAttached ? "attached" : "free") { choice in
+                        let requested = choice == "attached"
+                        guard requested != model.isAttached, !requested || model.canAttach else { return }
+                        if requested { model.onAttach?() } else { model.onDetach?() }
+                    }
+                    help(model.attachmentLabel)
+                    line
+                    HStack {
+                        Text(model.snapshot?.availableResetCredits.map { "重置卡 \($0) 张" } ?? "重置卡 —")
+                        Spacer()
+                        SettingsActionButton(title: "立即刷新", enabled: !model.refreshing) { model.refresh() }
+                            .frame(width: 71, height: 22)
+                    }
+                    pickerRow("自动刷新", choices: [.init(id: "30", title: "30 秒"), .init(id: "60", title: "1 分钟"),
+                                                    .init(id: "120", title: "2 分钟"), .init(id: "300", title: "5 分钟")],
+                              selected: String(Int(model.interval))) { if let n = Double($0) { model.interval = n } }
+                    switchRow("登录后自动启动", isOn: model.loginEnabled) { model.setLogin($0) }
+                    if let message = model.loginMessage {
+                        help(message, tint: warning)
+                        SettingsActionButton(title: "打开系统登录项") { model.openLoginSettings() }
+                            .frame(width: 113, height: 22)
+                    }
+                    if let error = model.error { help(error, tint: warning) }
+                    line
+                    HStack {
+                        SettingsActionButton(title: "收起到菜单栏", quiet: true) {
+                            model.closeDrawer(); model.onDismiss?()
+                        }.frame(width: 99, height: 23, alignment: .leading)
+                        Spacer()
+                        SettingsActionButton(title: "退出", quiet: true) { model.quitFromSettings() }
+                            .frame(width: 45, height: 23)
                     }
                 }
-                .labelsHidden()
-                .pickerStyle(.segmented)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Divider()
-            Toggle("读取最近本地会话的上下文", isOn: $model.localContextEnabled)
-                .toggleStyle(.switch).controlSize(.small)
-            Text("仅在缺少实时读数时用作补充。开启后，在本机检查最近更新的会话日志末尾，提取用量，不保存或上传。可能与前台会话不同。")
-                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            if (model.snapshot?.buckets.count ?? 0) > 1 {
-                Picker("额度类型", selection: $model.selectedBucketID) {
-                    ForEach(model.snapshot?.buckets ?? []) { bucket in
-                        Text(bucket.limitName ?? bucket.id).tag(bucket.id)
-                    }
-                }
-            }
-            Picker("显示模式", selection: $model.mode) {
-                ForEach(DisplayMode.allCases, id: \.rawValue) { Text($0.title).tag($0) }
-            }
-            Text(model.mode == .follow ? "跟随 Codex 移动与显隐；切换到其他应用时收起。" : (model.mode == .always ? "Codex 最小化或隐藏后，组件仍然置顶显示。" : "作为普通窗口显示，不覆盖其他应用。"))
-                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Picker("窗口位置", selection: Binding(get: { model.isAttached }, set: { requested in
-                guard requested != model.isAttached else { return }
-                if requested { model.onAttach?() } else { model.onDetach?() }
-            })) {
-                Text("吸附当前 Codex").tag(true).disabled(!model.canAttach)
-                Text("自由移动").tag(false)
-            }
-            Text(model.attachmentLabel).font(.system(size: 11)).foregroundStyle(.secondary)
-            HStack {
-                Text(model.snapshot?.availableResetCredits.map { "重置卡 \($0) 张" } ?? "重置卡 —")
-                Spacer()
-                Button("立即刷新") { model.refresh() }.disabled(model.refreshing)
-            }.font(.system(size: 11)).controlSize(.small)
-            Divider()
-            Picker("自动刷新", selection: $model.interval) {
-                Text("30 秒").tag(30.0); Text("1 分钟").tag(60.0); Text("2 分钟").tag(120.0); Text("5 分钟").tag(300.0)
-            }
-            Toggle("登录后自动启动", isOn: Binding(get: { model.loginEnabled }, set: { model.setLogin($0) }))
-                .toggleStyle(.switch).controlSize(.small)
-            if let message = model.loginMessage {
-                Text(message).font(.system(size: 11)).foregroundStyle(.orange)
-                Button("打开系统登录项") { SMAppService.openSystemSettingsLoginItems() }
-            }
-            if let error = model.error { Text(error).font(.system(size: 11)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
-            Divider()
-            HStack {
-                Button("收起到菜单栏") { model.settingsOpen = false; model.onDismiss?() }
-                Spacer()
-                Button("退出") { NSApp.terminate(nil) }
-            }.buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.secondary)
         }
-        .padding(20)
-        .frame(width: 300)
-        .preferredColorScheme(model.theme.colorScheme)
-        .onAppear { model.updateLoginStatus() }
+        .foregroundStyle(ink)
+        .font(.system(size: 12))
+        .lineLimit(nil)
+        .background(ink.opacity(scheme == .dark ? 0.06 : 0.035), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(ink.opacity(scheme == .dark ? 0.12 : 0.10))
+                .allowsHitTesting(false)
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 9)
+        .frame(height: model.drawerHeight)
+        .opacity(visible || reduceMotion ? 1 : 0)
+        .onAppear {
+            model.updateLoginStatus()
+            if reduceMotion { visible = true }
+            else { withAnimation(.easeOut(duration: 0.18)) { visible = true } }
+        }
+    }
+
+    private var line: some View { Rectangle().fill(ink.opacity(0.11)).frame(height: 1) }
+
+    private func help(_ text: String, tint: Color? = nil) -> some View {
+        Text(text).font(.system(size: 10)).foregroundStyle(tint ?? ink.opacity(0.70))
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func pickerRow(_ title: String, choices: [SettingsChoice], selected: String,
+                           choose: @escaping (String) -> Void) -> some View {
+        HStack(spacing: 6) {
+            Text(title).fixedSize()
+            Spacer(minLength: 3)
+            SettingsPicker(model: model, label: title, choices: choices, selected: selected, choose: choose)
+                .frame(width: 143, height: 22)
+        }
+    }
+
+    private func switchRow(_ title: String, isOn: Bool, change: @escaping (Bool) -> Void) -> some View {
+        HStack(spacing: 6) {
+            Text(title).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            SettingsSwitch(label: title, isOn: isOn, change: change).frame(width: 32, height: 20)
+        }
     }
 }

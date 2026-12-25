@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var panel: QuotaPanel!
     private let drawerMonitor = ResetDrawerMonitor()
     private let contextMenu = PanelContextMenu()
+    private var drawerOriginPID: pid_t?
     // Only the collapsed logical frame participates in anchoring and persistence.
     private var logicalFrame = CGRect(origin: .zero, size: SidebarView.panelSize)
     private var flashEnd: DispatchWorkItem?
@@ -90,11 +91,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                      NSWorkspace.didUnhideApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification,
                      NSWorkspace.didTerminateApplicationNotification, NSWorkspace.didWakeNotification,
                      NSWorkspace.willSleepNotification] {
-            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
                 guard let self else { return }
-                if name == NSWorkspace.didActivateApplicationNotification || name == NSWorkspace.activeSpaceDidChangeNotification ||
+                if name == NSWorkspace.didActivateApplicationNotification,
+                   let activated = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
+                    // A native menu may temporarily activate this process and
+                    // return to the original app. Neither is a true app switch.
+                    if activated.processIdentifier != ProcessInfo.processInfo.processIdentifier &&
+                        activated.processIdentifier != self.drawerOriginPID {
+                        self.model.receiveDrawerInput(.appChanged)
+                    }
+                } else if name == NSWorkspace.activeSpaceDidChangeNotification ||
                     name == NSWorkspace.willSleepNotification || name == NSWorkspace.didWakeNotification {
-                    self.model.receiveDrawerInput(.lostFocus)
+                    self.model.closeDrawer()
                 }
                 self.tracker.poll()
             })
@@ -153,15 +162,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func syncDrawer() {
         guard panel != nil else { return }
-        let expanded = model.drawer.row != nil
+        let expanded = model.drawer.isExpanded
+        if expanded {
+            if drawerOriginPID == nil { drawerOriginPID = NSWorkspace.shared.frontmostApplication?.processIdentifier }
+        } else { drawerOriginPID = nil }
         drawerMonitor.sync(expanded: expanded, panel: panel, model: model)
         renderFrame()
     }
 
     private func renderFrame() {
         guard dragOrigin == nil else { return }
-        let frame = DrawerGeometry.displayFrame(base: logicalFrame, expanded: model.drawer.row != nil,
-                                               screen: WindowTracker.screen(for: logicalFrame))
+        let screen = WindowTracker.screen(for: logicalFrame)
+        let frame = DrawerGeometry.displayFrame(base: logicalFrame, section: model.drawer.section, screen: screen)
+        let height = frame.height - logicalFrame.height
+        if model.drawerHeight != height { model.drawerHeight = height }
         if frame != panel.frame { panel.setFrame(frame, display: true) }
     }
 
@@ -221,7 +235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func attachToCurrent() {
         guard !model.isLockedToWindow else { return }
-        model.closeDrawer()
+        if !model.settingsOpen { model.closeDrawer() }
         let currentFrame = logicalFrame
         tracker.poll()
         guard let target = tracker.windows.first(where: \.visible) else { return }
@@ -234,7 +248,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func detach() {
         guard wantsAttachment else { return }
-        model.closeDrawer()
+        if !model.settingsOpen { model.closeDrawer() }
         attachmentMemory.userMoved()
         if let attachment, let target = tracker.selected {
             let screen = WindowTracker.screen(for: target.frame)

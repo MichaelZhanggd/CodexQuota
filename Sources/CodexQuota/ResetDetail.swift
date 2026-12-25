@@ -18,7 +18,7 @@ final class ResetDrawerMonitor {
                 return Self.routeLocal(event, panel: panel, model: model)
             }
             outsideInput = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak model] _ in
-                model?.receiveDrawerInput(.outsideClick)
+                model?.receiveDrawerInput(.externalClick)
             }
         case .remove: remove()
         case .none: break
@@ -26,9 +26,12 @@ final class ResetDrawerMonitor {
     }
 
     static func routeLocal(_ event: NSEvent, panel: NSWindow, model: AppModel) -> NSEvent? {
-        guard model.drawer.row != nil else { return event }
+        guard model.drawer.isExpanded else { return event }
         if event.type == .keyDown {
-            if event.keyCode == 53 { model.receiveDrawerInput(.escape); return nil }
+            if event.keyCode == 53 {
+                if model.isTrackingSettingsMenu { return event }
+                model.receiveDrawerInput(.escape); return nil
+            }
         } else {
             // In-panel contextual clicks belong to QuotaPanel.sendEvent. Never
             // close and rebase the window before it captures the screen point.
