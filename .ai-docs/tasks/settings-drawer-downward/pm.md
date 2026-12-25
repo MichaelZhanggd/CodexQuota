@@ -20,3 +20,16 @@
 - AC-4 测试交付：保留已有42测试，根据新几何更新期望并新增原接口测试覆盖充足、部分、恰阈值、底缘、短屏、负坐标、四边/目标移动、三态切换和反复开关。合成生产 NSHostingView/NSPanel 入口以 screen-space 坐标比较开关前后三个头部行（普通/部分至少覆盖；底缘精确最小退让）、Session/Weekly 上展保持、短设置 ScrollView 到底/完成可达、真实菜单捕获和拖动起点、设置位置和主题回调复验；不能只对 snapshot 看起来在下方就判方向正确。记录 swift test、universal build/lipo/codesign、合成预览及 README；有意义的本地验收清单（实际鼠标测试向下几何/底部滚动、真实焦点/选择器/跨App、减少动态、VoiceOver、多屏/Intel/macOS13）如实区分。隔离合成快照、不读取真实额度、不改真实系统登录项等。QA/PM 通过后由Dev真实 `git push -u origin fix/settings-drawer-downward` 核对远端 SHA，保留4个尚未main任务目录，不推旧分支、不合main、不在本阶段安装。
 
 用户再次明确确认：「不是不是，你误会我的意思了，session和weekly是向上，设置是向下。」这是本轮硬验收方向，不做统一方向改造：Session/Weekly 两项继续向上，只有「上下文」设置向下；下方不足时只允许 AC-1 的最小屏边退让。
+
+## 第 1 轮 PM 终验（开发分支）
+
+复核产品提交 `bab9ca332215977dc72a49393d0ef01bb2e9fee2`、Dev/QA 独立报告、实际 DrawerGeometry 与 AppDelegate 零空间关闭路径，检查 `git diff 6caefaa..HEAD --check` 无错误，独立查看 README 同一收起基准两种方向的原生合成对照图，明确 Session/Weekly ↑、设置 ↓。
+
+| AC | 终验结果 |
+| --- | --- |
+| AC-1 | PASS。实际合成 NSPanel 三行 screen-space 坐标确认完整448pt与部分250pt设置空间时全部不动；设置只向下，F=50pt 时上移恰110pt、扩展160pt，原 Session/Weekly 继续向上72pt。零新增空间关闭空设置，无伪开。 |
+| AC-2 | PASS。B仍为296×116pt、偏好与定位基准不改，六种几何×3轮 settings→Weekly→Session→关闭独立验证；屏底、短屏、负坐标、目标移动与四边复测无已证实问题，收起精确回B。 |
+| AC-3 | PASS（开发分支）。原生合成入口复验自由/锁定拖动、原屏幕坐标菜单、Control-click、外部事件透传、原生选择器保护、位置/主题设置、短屏滚动、固定完成与旧持久化。真实事件追踪与跨进程焦点尚待实机。 |
+| AC-4 | QA/PM门禁 PASS。45/45 XCTest、双架构构建/签名、17张纯合成预览和3组生产入口、独立几何验证全部通过；README准确写明两种方向及屏边退让。0已证实阻断；Dev实际推送仍待执行。 |
+
+批准 Dev 提交更新的 PROJECT/PM/QA 文档并真实 `git push -u origin fix/settings-drawer-downward`，核对远端 SHA 后才记「已完成（开发分支待本地 AI 验收）」。保留4项未合main需求文档，不推旧分支、不合main。当前用户仅报告体验方向并再次确认，尚无本次新版本覆盖指令，保持已安装版，后续获本机试用要求再备份安全部署。真实鼠标向下展开/底部滚动、外部焦点/系统选择器菜单追踪、实际动效/减少动态、VoiceOver、多屏缩放及Intel/macOS13 仍按 qa.md 清单验收；合成测试不冒充真桌面操作。不读取/输出真实额度数据。无新增 P1/P2。

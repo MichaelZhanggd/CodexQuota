@@ -10,4 +10,4 @@
 
 新需求：`feat/inline-settings-drawer` 基于 `322919c`，第 1 轮 QA/PM 通过开发分支门禁，产品验收提交 `0c9921f`，远端同名分支 SHA 核对一致后即进入本地 AI 验收阶段。设置从独立 popover 改为上下文下嵌限高滚动抽屉（448pt 优选），与 Session/Weekly 共有单一展开状态，B=296×116pt，原生表单原设置与持久化、原生选择器保护、旧锚点与手势均保留。42 项 XCTest、双架构构建/签名、17 份合成预览与 3 组入口检查、QA 独立额外菜单保护检查通过；真实桌面选择器追踪/外部焦点/滚轮、动画/减少动态、VoiceOver、多屏/Intel/macOS13 见 tasks/inline-settings-drawer/qa.md。用户已明确请求覆盖本机试用；Dev 在分支推送成功后备份原 App、安全替换并验证新 App 启动，保留用户设置。未合 main 的三个任务目录保留，待本地验收后合 main 时清理；不推旧分支、不改 main。暂无新增 P1/P2。
 
-新需求（进行中）：`fix/settings-drawer-downward` 基于已确认远端 `6caefaa`。仅设置抽屉改为向下展开，普通位置三行头部原位；下方空间不足限高滚动，只有不足最小可用高度时最少量暂时上移展示框。B=296×116pt、原设置控件/状态/原生菜单保护保持；Session/Weekly 原72pt向上展开不改。几何定量与验收见 tasks/settings-drawer-downward/pm.md。保留前三个未合main需求文档，旧分支和已安装版不动。
+新需求：`fix/settings-drawer-downward` 基于 `6caefaa`，第1轮QA/PM通过开发分支门禁，产品验收提交 `bab9ca3`，远端同名分支SHA核对一致后进入本地AI验收。仅设置向下展开、普通和部分空间三行头部原位；不足最小160pt设置空间仅最少量退让，限高可滚动；Session/Weekly 原72pt向上不变。B=296×116pt、旧表单/状态/原生菜单、拖动/持久化不改。45项XCTest、双架构构建/签名、17份合成图/3组生产入口、6种几何各3轮三态往返通过；README含原生合成方向对照图。实机点击/滚动/系统选择器追踪/跨应用焦点/减少动态/VoiceOver/多屏/Intel/macOS13 等仍待本地AI验收，见 tasks/settings-drawer-downward/qa.md。保留4项未合main需求文档，main/旧分支及当前安装版不动，待用户再次请求试用再部署。暂无新增P1/P2。
