@@ -55,7 +55,7 @@ func checkSyntheticInputs(host: NSView, window: NSWindow, model: AppModel) async
         case .none: break
         }
         let frame = DrawerGeometry.displayFrame(base: original, section: model.drawer.section, screen: screen)
-        model.drawerHeight = frame.height - original.height
+        model.drawerPresentation = DrawerReveal.endpoint(section: model.drawer.section, base: original, screen: screen)
         window.setFrame(frame, display: true)
     }
     model.onLockedDrag = { shakes += 1 }

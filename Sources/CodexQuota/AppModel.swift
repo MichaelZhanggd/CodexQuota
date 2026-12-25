@@ -69,7 +69,9 @@ final class AppModel: ObservableObject {
     @Published var loginEnabled = false
     @Published var loginMessage: String?
     @Published private(set) var drawer = ResetDrawerState()
-    @Published var drawerHeight: CGFloat = 0
+    @Published var drawerPresentation = DrawerReveal.closed
+    var drawerHeight: CGFloat { drawerPresentation.total }
+    var onDrawerImmediate: (() -> Void)?
     private var menuProtection = SettingsMenuProtection()
     private var menuEpoch: UInt64 = 0
     private func resetMenuProtection() {
@@ -102,11 +104,13 @@ final class AppModel: ObservableObject {
         onDrawerChange?()
     }
 
-    func closeDrawer() {
-        guard drawer.isExpanded else { return }
-        resetMenuProtection()
-        drawer.close()
-        onDrawerChange?()
+    func closeDrawer(immediate: Bool = false) {
+        if drawer.isExpanded {
+            resetMenuProtection()
+            drawer.close()
+            onDrawerChange?()
+        }
+        if immediate { onDrawerImmediate?() }
     }
 
     func beginSettingsMenu() -> UInt64? {
@@ -121,7 +125,7 @@ final class AppModel: ObservableObject {
     }
 
     func receiveDrawerInput(_ input: DrawerInput) {
-        if menuProtection.shouldClose(for: input) { closeDrawer() }
+        if menuProtection.shouldClose(for: input) { closeDrawer(immediate: input == .menu) }
     }
     var onLockedDrag: (() -> Void)?
     @Published var lockFlash = false
@@ -261,12 +265,12 @@ final class AppModel: ObservableObject {
     }
 
     func openLoginSettings() {
-        closeDrawer()
+        closeDrawer(immediate: true)
         settingsSystem.openLoginSettings()
     }
 
     func quitFromSettings() {
-        closeDrawer()
+        closeDrawer(immediate: true)
         settingsSystem.quit()
     }
 

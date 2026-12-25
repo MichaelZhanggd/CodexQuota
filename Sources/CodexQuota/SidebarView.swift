@@ -17,26 +17,43 @@ struct SidebarView: View {
     private var surface: Color { dark ? Color(red: 0.145, green: 0.143, blue: 0.16) : Color(red: 0.932, green: 0.936, blue: 0.942) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            TimelineView(.periodic(from: .now, by: 15)) { tick in
-                VStack(spacing: 0) {
-                    quotaRow(.session, window: model.bucket?.primary, threshold: 30, now: tick.date)
-                    if model.drawer.row == .session { resetDrawer(.session) }
-                    quotaRow(.weekly, window: model.bucket?.secondary, threshold: 20, now: tick.date)
-                    if model.drawer.row == .weekly { resetDrawer(.weekly) }
+        GeometryReader { geometry in
+            let sample = model.drawerPresentation
+            // AppKit may quantize to a backing pixel. Divide the real host's
+            // revealed space using this same presentation sample to avoid gaps.
+            let space = max(0, geometry.size.height - Self.panelSize.height)
+            let ratio = sample.total > 0 ? space / sample.total : 0
+            let sessionHeight = sample.session * ratio
+            let weeklyHeight = sample.weekly * ratio
+            let settingsHeight = sample.settings * ratio
+            VStack(spacing: 0) {
+                TimelineView(.periodic(from: .now, by: 15)) { tick in
+                    VStack(spacing: 0) {
+                        quotaRow(.session, window: model.bucket?.primary, threshold: 30, now: tick.date)
+                        if sessionHeight > 0 { resetDrawer(.session, visible: sessionHeight) }
+                        quotaRow(.weekly, window: model.bucket?.secondary, threshold: 20, now: tick.date)
+                        if weeklyHeight > 0 { resetDrawer(.weekly, visible: weeklyHeight) }
+                    }
+                }
+                .padding(.top, 10)
+                .padding(.bottom, 11)
+                Rectangle().fill(ink.opacity(dark ? 0.18 : 0.11)).frame(height: 1)
+                contextRow.padding(.vertical, 8)
+                if settingsHeight > 0 {
+                    let full = sample.settingsContentHeight
+                    let interactive = model.settingsOpen && abs(settingsHeight - full) <= 0.5
+                    DrawerClip(fullHeight: full, interactive: interactive, model: model, section: .settings,
+                               content: QuotaSettingsView(model: model, ink: ink, warning: warning, fullHeight: full)
+                                .environment(\.colorScheme, scheme))
+                        .frame(width: Self.panelSize.width, height: settingsHeight)
+                        .accessibilityHidden(!interactive)
                 }
             }
-            .padding(.top, 10)
-            .padding(.bottom, 11)
-            Rectangle().fill(ink.opacity(dark ? 0.18 : 0.11)).frame(height: 1)
-            contextRow.padding(.vertical, 8)
-            if model.settingsOpen {
-                QuotaSettingsView(model: model, ink: ink, warning: warning)
-            }
+            .font(.system(size: 12, weight: .regular, design: .monospaced))
+            .lineLimit(1)
+            .frame(width: Self.panelSize.width, height: geometry.size.height, alignment: .top)
         }
-        .font(.system(size: 12, weight: .regular, design: .monospaced))
-        .lineLimit(1)
-        .frame(width: Self.panelSize.width, height: Self.panelSize.height + model.drawerHeight)
+        .frame(width: Self.panelSize.width)
         .background(surface)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay {
@@ -46,8 +63,14 @@ struct SidebarView: View {
         }
     }
 
-    private func resetDrawer(_ row: ResetRow) -> some View {
-        ResetDrawerView(model: model, row: row, ink: ink, warning: warning)
+    private func resetDrawer(_ row: ResetRow, visible: CGFloat) -> some View {
+        let full = DrawerGeometry.height
+        let interactive = model.drawer.row == row && abs(visible - full) <= 0.5
+        return DrawerClip(fullHeight: full, interactive: interactive, model: model, section: .reset(row),
+                          content: ResetDrawerView(model: model, row: row, ink: ink, warning: warning)
+                            .environment(\.colorScheme, scheme))
+            .frame(width: Self.panelSize.width, height: visible)
+            .accessibilityHidden(!interactive)
     }
 
     private func quotaRow(_ row: ResetRow, window: QuotaWindow?, threshold: Int, now: Date) -> some View {
@@ -221,9 +244,9 @@ final class QuotaHitView: NSView {
         let location = point(event)
         switch press.move(to: location) {
         case .shake:
-            model?.closeDrawer(); model?.onLockedDrag?()
+            model?.closeDrawer(immediate: true); model?.onLockedDrag?()
         case .beginMove:
-            model?.closeDrawer()
+            model?.closeDrawer(immediate: true)
             // The displayed drawer may have shifted at the top of a screen.
             // Use the *restored* 116pt frame as the drag origin.
             if let window { windowOrigin = window.frame.origin }

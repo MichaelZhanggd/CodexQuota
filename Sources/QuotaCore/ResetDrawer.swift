@@ -59,7 +59,7 @@ public enum DrawerGeometry {
     }
 }
 
-public enum DrawerInput {
+public enum DrawerInput: Equatable {
     case insideClick, outsideClick, externalClick, menu, escape, otherKey, lostFocus, appChanged
     public var shouldClose: Bool {
         switch self {

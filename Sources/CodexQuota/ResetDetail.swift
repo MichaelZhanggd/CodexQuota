@@ -54,8 +54,6 @@ struct ResetDrawerView: View {
     let ink: Color
     let warning: Color
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var visible = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { time in
@@ -110,13 +108,7 @@ struct ResetDrawerView: View {
             .accessibilityValue("\(Self.title(state))\(stale ? "，数据已过期" : "")；本地时间 \(window?.resetsAt.flatMap({ state == .unknown ? nil : Date(timeIntervalSince1970: $0).formatted() }) ?? "未获取")")
         }
         .frame(height: DrawerGeometry.height)
-        .opacity(visible || reduceMotion ? 1 : 0)
-        .onAppear {
-            // The frame has already snapped to its derived geometry. Fade just
-            // the new inset, so rapid switching/polling never races a frame animation.
-            if reduceMotion { visible = true }
-            else { withAnimation(.easeOut(duration: 0.18)) { visible = true } }
-        }
+
     }
 
     private static func title(_ state: ResetCountdown) -> String {

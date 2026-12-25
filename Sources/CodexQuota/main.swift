@@ -101,7 +101,7 @@ if let index = args.firstIndex(of: "--render-previews"), args.count > index + 1 
         let previewScreen = CGRect(x: 0, y: 0, width: 1440, height: shortScreen ? 325 : 900)
         // Use a collapsed frame with actual space below it in the preview.
         let previewBase = CGRect(origin: CGPoint(x: 900, y: shortScreen ? 209 : 600), size: SidebarView.panelSize)
-        model.drawerHeight = DrawerGeometry.addedHeight(base: previewBase, section: model.drawer.section, screen: previewScreen)
+        model.drawerPresentation = DrawerReveal.endpoint(section: model.drawer.section, base: previewBase, screen: previewScreen)
         let host = NSHostingView(rootView: QuotaView(model: model))
         host.frame = CGRect(origin: .zero, size: CGSize(width: SidebarView.panelSize.width,
                          height: SidebarView.panelSize.height + model.drawerHeight))
@@ -136,6 +136,9 @@ if let index = args.firstIndex(of: "--render-previews"), args.count > index + 1 
             try await checkSettingsInputs(host: host, window: window, model: model, defaults: defaults,
                                           setLoginFixture: { fixtureLoginStatus = $0 },
                                           systemActionCounts: { (fixtureOpenedLogin, fixtureQuit) })
+            try await Task.sleep(nanoseconds: 200_000_000)
+            host.layoutSubtreeIfNeeded()
+            try await checkMotionInputs(host: host, window: window, model: model, directory: directory)
             try await Task.sleep(nanoseconds: 200_000_000)
             host.layoutSubtreeIfNeeded()
         }

@@ -14,9 +14,8 @@ struct QuotaSettingsView: View {
     @ObservedObject var model: AppModel
     let ink: Color
     let warning: Color
+    let fullHeight: CGFloat
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var visible = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,7 +23,7 @@ struct QuotaSettingsView: View {
                 Image(systemName: "slider.horizontal.3").foregroundStyle(ink.opacity(0.72)).accessibilityHidden(true)
                 Text("组件设置").font(.system(size: 13, weight: .semibold))
                 Spacer()
-                if model.drawerHeight < DrawerGeometry.settingsHeight || (model.snapshot?.buckets.count ?? 0) > 1 ||
+                if fullHeight < DrawerGeometry.settingsHeight || (model.snapshot?.buckets.count ?? 0) > 1 ||
                     model.loginMessage != nil || model.error != nil {
                     Label("可滚动", systemImage: "arrow.up.arrow.down")
                         .font(.system(size: 9)).foregroundStyle(ink.opacity(0.72))
@@ -103,13 +102,8 @@ struct QuotaSettingsView: View {
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 9)
-        .frame(height: model.drawerHeight)
-        .opacity(visible || reduceMotion ? 1 : 0)
-        .onAppear {
-            model.updateLoginStatus()
-            if reduceMotion { visible = true }
-            else { withAnimation(.easeOut(duration: 0.18)) { visible = true } }
-        }
+        .frame(height: fullHeight)
+        .onAppear { model.updateLoginStatus() }
     }
 
     private var line: some View { Rectangle().fill(ink.opacity(0.11)).frame(height: 1) }

@@ -54,6 +54,10 @@ Session 低于 30%、Weekly 低于 20% 时会变为橙色。小圆点表示数�
 
 [查看同一收起位置的向上 / 向下展开对照（合成示例）](docs/images/settings-direction-guide.png)
 
+**抽屉动效**：真实窗框与内容同步伸缩，额度开 / 合约 200 / 150ms，设置约 245 / 180ms。连点、反向和切换时从当前画面续接，文字不缩放，无回弹；开启系统「减少动态效果」时即刻完成。
+
+[额度开合连续帧](docs/images/motion-session-frames.png) · [设置开合连续帧](docs/images/motion-settings-frames.png)（合成原生视图的时间采样，非实机帧率测量）
+
 | 显示模式 | 行为 |
 | --- | --- |
 | **始终置顶** | 新安装默认。切换应用、隐藏或最小化 Codex 后仍显示。 |

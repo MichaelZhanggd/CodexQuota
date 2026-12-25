@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var panel: QuotaPanel!
     private let drawerMonitor = ResetDrawerMonitor()
     private let contextMenu = PanelContextMenu()
+    private var drawerAnimator: DrawerAnimator?
     private var drawerOriginPID: pid_t?
     // Only the collapsed logical frame participates in anchoring and persistence.
     private var logicalFrame = CGRect(origin: .zero, size: SidebarView.panelSize)
@@ -68,17 +69,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let host = NSHostingView(rootView: QuotaView(model: model))
         host.sizingOptions = [] // NSPanel owns the fixed size.
         panel.contentView = host
+        drawerAnimator = DrawerAnimator(panel: panel, model: model)
         restoreFrame()
         model.onDisplayPreferencesChange = { [weak self] in self?.applyDisplayPreferences() }
         model.onData = { [weak self] in self?.updateStatusItem() }
         model.onDrawerChange = { [weak self] in self?.syncDrawer() }
+        model.onDrawerImmediate = { [weak self] in self?.renderFrame(immediate: true) }
         model.onLockedDrag = { [weak self] in self?.indicateLocked() }
         model.onAttach = { [weak self] in self?.attachToCurrent() }
         model.onDetach = { [weak self] in self?.detach() }
-        model.onDismiss = { [weak self] in self?.model.closeDrawer(); self?.dismissed = true; self?.panel.orderOut(nil) }
+        model.onDismiss = { [weak self] in self?.model.closeDrawer(immediate: true); self?.dismissed = true; self?.panel.orderOut(nil) }
         model.onDragStart = { [weak self] in
             guard let self else { return }
-            self.model.closeDrawer()
+            self.model.closeDrawer(immediate: true)
             self.dragOrigin = self.logicalFrame.origin
         }
         model.onDragEnd = { [weak self] in self?.endDrag() }
@@ -103,11 +106,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     }
                 } else if name == NSWorkspace.activeSpaceDidChangeNotification ||
                     name == NSWorkspace.willSleepNotification || name == NSWorkspace.didWakeNotification {
-                    self.model.closeDrawer()
+                    self.model.closeDrawer(immediate: true)
                 }
                 self.tracker.poll()
             })
         }
+        observers.append(center.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { self?.renderFrame(immediate: true) }
+        })
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
             self.logicalFrame = Attachment.fit(self.logicalFrame, in: WindowTracker.screen(for: self.logicalFrame))
@@ -170,15 +176,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         renderFrame()
     }
 
-    private func renderFrame() {
+    private func renderFrame(immediate: Bool = false) {
         guard dragOrigin == nil else { return }
         let screen = WindowTracker.screen(for: logicalFrame)
-        let frame = DrawerGeometry.displayFrame(base: logicalFrame, section: model.drawer.section, screen: screen)
-        let height = frame.height - logicalFrame.height
+        let targetHeight = DrawerGeometry.addedHeight(base: logicalFrame, section: model.drawer.section, screen: screen)
         // A physically impossible viewport must not claim settings are open.
-        if model.settingsOpen && height <= 0 { model.closeDrawer(); return }
-        if model.drawerHeight != height { model.drawerHeight = height }
-        if frame != panel.frame { panel.setFrame(frame, display: true) }
+        if model.settingsOpen && targetHeight <= 0 { model.closeDrawer(immediate: true); return }
+        drawerAnimator?.update(base: logicalFrame, screen: screen, immediate: immediate)
     }
 
     private func updatePanel() {
@@ -203,7 +207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             renderFrame()
             if !panel.isVisible { panel.orderFrontRegardless() }
         } else {
-            model.closeDrawer()
+            model.closeDrawer(immediate: true)
             if panel.isVisible { panel.orderOut(nil) }
         }
     }
@@ -237,7 +241,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func attachToCurrent() {
         guard !model.isLockedToWindow else { return }
-        if !model.settingsOpen { model.closeDrawer() }
+        if !model.settingsOpen { model.closeDrawer(immediate: true) }
         let currentFrame = logicalFrame
         tracker.poll()
         guard let target = tracker.windows.first(where: \.visible) else { return }
@@ -250,7 +254,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func detach() {
         guard wantsAttachment else { return }
-        if !model.settingsOpen { model.closeDrawer() }
+        if !model.settingsOpen { model.closeDrawer(immediate: true) }
         attachmentMemory.userMoved()
         if let attachment, let target = tracker.selected {
             let screen = WindowTracker.screen(for: target.frame)
@@ -301,7 +305,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func statusClick(_ sender: NSStatusBarButton) {
-        model.closeDrawer()
+        model.closeDrawer(immediate: true)
         if NSApp.currentEvent?.type == .rightMouseUp {
             let menu = NSMenu()
             for mode in DisplayMode.allCases {
@@ -340,7 +344,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         reveal(); return true
     }
     func applicationWillTerminate(_ notification: Notification) {
-        model.closeDrawer()
+        model.closeDrawer(immediate: true)
         UserDefaults.standard.set(NSStringFromRect(logicalFrame), forKey: "sidebar.panelFrame")
         flashEnd?.cancel()
         model.stop(); tracker.stop()

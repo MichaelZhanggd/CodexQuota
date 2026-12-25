@@ -76,7 +76,7 @@ func checkSettingsInputs(host: NSView, window: NSWindow, model: AppModel, defaul
         case .none: break
         }
         let frame = DrawerGeometry.displayFrame(base: base, section: model.drawer.section, screen: screen)
-        model.drawerHeight = frame.height - base.height
+        model.drawerPresentation = DrawerReveal.endpoint(section: model.drawer.section, base: base, screen: screen)
         window.setFrame(frame, display: true)
     }
     model.onDrawerChange = sync
