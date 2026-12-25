@@ -21,3 +21,14 @@
 4. 只用假额度与替身系统动作/临时偏好，不申请额外隐私权限，不测试真实登录项或实际退出。
 
 QA 释放仓库槽给 Dev 修复；本轮仅写 QA 文档，不安装/推送/合 main。
+
+# 独立 QA｜第 2 轮
+复验产品提交 42c81bdff91c986b43e4f473121e0b8f3303801f。**PASS（开发分支交付门禁）；QA-01 关闭，0 项已确认阻断。**
+
+- 静态核对实际 SettingsInputGate：Coordinator 在原生 action 入口同步检查当前 settings section、完整正高度呈现、所属 settingsGeneration、native enabled 及实际 clip 祖先的输入状态；所有按钮、分段、开关和选择器均覆盖；Picker 的 mouseDown/performClick/keyDown/menuWillOpen 也门禁。退场不等待布局即拒绝 action，布局后原生控件禁用；重开使原生控件身份及代际更新，旧引用不能借反向重开获得权限，ScrollView 身份保持不变。
+- 独立执行当前生产原生预览入口，原 QA-01 确切 retained NSButton.accessibilityPerformPress 路径和9个真实存活 NSControl/原 target 经 NSApp.sendAction 检查均通过：设置关闭第一刻、60ms中途、快速反向/重新全开、切到 Weekly 首刻/中途无假 dismiss、主题/间隔/登录/上下文/系统动作副作用；原控件已禁用，新 Done 的原生 AX 动作仍正常，旧菜单关闭回调无污染。日志 PASS: retired original AX and native targets, reverse/reopen and cross-section input guard。
+- 另在隔离临时副本独立加强同一生产路径：重新全开后先让新的原生自动刷新 NSPopUpButton 开始 menuWillOpen 保护，再调用旧 popup 延迟 menuDidClose；结算后新追踪仍有效，实际新 control 通过 NSApp.sendAction 选择另一个刷新档位成功，恢复临时值并正常关闭新追踪/无保护泄漏。日志 QA PASS: stale popup release cannot end fresh tracking; fresh native action accepted；进程退出0，未在真实桌面打开菜单。
+- 独立复跑 swift test 49/49，0 failures；./scripts/build.sh --universal、lipo x86_64 arm64、codesign --verify --strict 通过，git diff c065c23..HEAD --check 成功；--render-previews 确认全部37图（17+20）生成，4组原有入口加退场回归 PASS。每一确定性 tick 在0/11/45ms的原生窗口与裁切检查通过，三组开帧高度保持旧结果，原方向/锚点/重定向/同侧切换/跨侧/拖动/减弱动态以及原设置功能通过合成回归。x86_64工具链弃用提示未影响双架构产物，Intel本机未实测。
+- 上轮本地AI验收清单依然适用，新增重点：真实辅助技术在设置退场时已获焦的旧原生控件不得产生动作，快速反向后只允许新视图操作；真实系统 Picker 追踪、跨应用焦点/鼠标、动画观感/实际刷新率、滚轮/减弱动态、多屏/VoiceOver/Intel/macOS13 未在正在使用的桌面验证。未读真实额度或已有应用偏好，不执行真实登录项、退出或安装。
+
+QA 释放仓库槽给 PM 终验；本轮仅更新本文件，Dev 最终提交、推送和按用户明确授权另行安全安装。
