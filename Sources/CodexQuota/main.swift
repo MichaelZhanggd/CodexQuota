@@ -138,7 +138,8 @@ if let index = args.firstIndex(of: "--render-previews"), args.count > index + 1 
                                           systemActionCounts: { (fixtureOpenedLogin, fixtureQuit) })
             try await Task.sleep(nanoseconds: 200_000_000)
             host.layoutSubtreeIfNeeded()
-            try await checkMotionInputs(host: host, window: window, model: model, directory: directory)
+            try await checkMotionInputs(host: host, window: window, model: model, directory: directory,
+                                        systemActionCounts: { (fixtureOpenedLogin, fixtureQuit) })
             try await Task.sleep(nanoseconds: 200_000_000)
             host.layoutSubtreeIfNeeded()
         }

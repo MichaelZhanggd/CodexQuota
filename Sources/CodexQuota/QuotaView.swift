@@ -16,6 +16,7 @@ struct QuotaSettingsView: View {
     let warning: Color
     let fullHeight: CGFloat
     @Environment(\.colorScheme) private var scheme
+    private var gate: SettingsInputGate { SettingsInputGate(model) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -28,7 +29,8 @@ struct QuotaSettingsView: View {
                     Label("可滚动", systemImage: "arrow.up.arrow.down")
                         .font(.system(size: 9)).foregroundStyle(ink.opacity(0.72))
                 }
-                SettingsActionButton(title: "完成", quiet: true) { model.closeDrawer() }
+                SettingsActionButton(gate: gate, title: "完成", quiet: true) { model.closeDrawer() }
+                    .id(model.settingsGeneration)
                     .frame(width: 45, height: 21)
             }
             .padding(.horizontal, 11)
@@ -37,7 +39,8 @@ struct QuotaSettingsView: View {
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 9) {
                     Text("主题").font(.system(size: 11, weight: .semibold)).foregroundStyle(ink.opacity(0.72))
-                    SettingsThemeControl(selection: model.theme) { model.theme = $0 }
+                    SettingsThemeControl(gate: gate, selection: model.theme) { model.theme = $0 }
+                        .id(model.settingsGeneration)
                         .frame(height: 23)
                     line
                     switchRow("读取最近本地会话的上下文", isOn: model.localContextEnabled) { model.localContextEnabled = $0 }
@@ -63,7 +66,8 @@ struct QuotaSettingsView: View {
                     HStack {
                         Text(model.snapshot?.availableResetCredits.map { "重置卡 \($0) 张" } ?? "重置卡 —")
                         Spacer()
-                        SettingsActionButton(title: "立即刷新", enabled: !model.refreshing) { model.refresh() }
+                        SettingsActionButton(gate: gate, title: "立即刷新", enabled: !model.refreshing) { model.refresh() }
+                            .id(model.settingsGeneration)
                             .frame(width: 71, height: 22)
                     }
                     pickerRow("自动刷新", choices: [.init(id: "30", title: "30 秒"), .init(id: "60", title: "1 分钟"),
@@ -72,17 +76,19 @@ struct QuotaSettingsView: View {
                     switchRow("登录后自动启动", isOn: model.loginEnabled) { model.setLogin($0) }
                     if let message = model.loginMessage {
                         help(message, tint: warning)
-                        SettingsActionButton(title: "打开系统登录项") { model.openLoginSettings() }
+                        SettingsActionButton(gate: gate, title: "打开系统登录项") { model.openLoginSettings() }
+                            .id(model.settingsGeneration)
                             .frame(width: 113, height: 22)
                     }
                     if let error = model.error { help(error, tint: warning) }
                     line
                     HStack {
-                        SettingsActionButton(title: "收起到菜单栏", quiet: true) {
+                        SettingsActionButton(gate: gate, title: "收起到菜单栏", quiet: true) {
                             model.closeDrawer(); model.onDismiss?()
-                        }.frame(width: 99, height: 23, alignment: .leading)
+                        }.id(model.settingsGeneration).frame(width: 99, height: 23, alignment: .leading)
                         Spacer()
-                        SettingsActionButton(title: "退出", quiet: true) { model.quitFromSettings() }
+                        SettingsActionButton(gate: gate, title: "退出", quiet: true) { model.quitFromSettings() }
+                            .id(model.settingsGeneration)
                             .frame(width: 45, height: 23)
                     }
                 }
@@ -119,7 +125,8 @@ struct QuotaSettingsView: View {
         HStack(spacing: 6) {
             Text(title).fixedSize()
             Spacer(minLength: 3)
-            SettingsPicker(model: model, label: title, choices: choices, selected: selected, choose: choose)
+            SettingsPicker(model: model, gate: gate, label: title, choices: choices, selected: selected, choose: choose)
+                .id(model.settingsGeneration)
                 .frame(width: 143, height: 22)
         }
     }
@@ -128,7 +135,8 @@ struct QuotaSettingsView: View {
         HStack(spacing: 6) {
             Text(title).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
-            SettingsSwitch(label: title, isOn: isOn, change: change).frame(width: 32, height: 20)
+            SettingsSwitch(gate: gate, label: title, isOn: isOn, change: change)
+                .id(model.settingsGeneration).frame(width: 32, height: 20)
         }
     }
 }

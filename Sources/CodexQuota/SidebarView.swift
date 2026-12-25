@@ -41,7 +41,7 @@ struct SidebarView: View {
                 contextRow.padding(.vertical, 8)
                 if settingsHeight > 0 {
                     let full = sample.settingsContentHeight
-                    let interactive = model.settingsOpen && abs(settingsHeight - full) <= 0.5
+                    let interactive = model.settingsControlsEnabled && abs(settingsHeight - full) <= 0.5
                     DrawerClip(fullHeight: full, interactive: interactive, model: model, section: .settings,
                                content: QuotaSettingsView(model: model, ink: ink, warning: warning, fullHeight: full)
                                 .environment(\.colorScheme, scheme))

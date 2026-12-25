@@ -79,12 +79,20 @@ final class AppModel: ObservableObject {
         menuProtection.reset()
     }
     var isTrackingSettingsMenu: Bool { menuProtection.isTracking }
+    // A new logical settings opening invalidates every previous native
+    // control target, even when a reversal preserves the visible height.
+    private(set) var settingsGeneration: UInt64 = 0
+    var settingsControlsEnabled: Bool {
+        settingsOpen && drawerPresentation.settings > 0 &&
+            drawerPresentation.settings == drawerPresentation.settingsContentHeight
+    }
     var settingsOpen: Bool {
         get { drawer.section == .settings }
         set {
             if newValue {
                 guard !settingsOpen else { return }
                 resetMenuProtection()
+                settingsGeneration &+= 1
                 drawer.openSettings()
                 onDrawerChange?()
             } else if settingsOpen { closeDrawer() }
@@ -100,6 +108,7 @@ final class AppModel: ObservableObject {
 
     func toggleSettings() {
         resetMenuProtection()
+        if !settingsOpen { settingsGeneration &+= 1 }
         drawer.toggleSettings()
         onDrawerChange?()
     }

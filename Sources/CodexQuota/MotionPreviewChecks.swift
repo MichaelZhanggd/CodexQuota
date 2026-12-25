@@ -4,7 +4,8 @@ import QuotaCore
 /// Drive the production animator and actual NSHostingView/NSPanel offscreen,
 /// with a deterministic clock. No event is posted to the desktop.
 @MainActor
-func checkMotionInputs(host: NSView, window: NSWindow, model: AppModel, directory: URL) async throws {
+func checkMotionInputs(host: NSView, window: NSWindow, model: AppModel, directory: URL,
+                       systemActionCounts: () -> (Int, Int)) async throws {
     let original = window.frame
     var base = original
     let spacious = CGRect(x: original.minX - 1000, y: original.minY - 1000, width: 2000, height: 2000)
@@ -67,6 +68,11 @@ func checkMotionInputs(host: NSView, window: NSWindow, model: AppModel, director
     }
     func tick(_ time: Double, reduced: Bool = false) async throws {
         clock = time; animator.tick(now: time, reduceMotion: reduced)
+        host.layoutSubtreeIfNeeded(); window.displayIfNeeded()
+        try verifySample()
+        try await Task.sleep(nanoseconds: 11_000_000)
+        host.layoutSubtreeIfNeeded(); window.displayIfNeeded()
+        try verifySample()
         try await settle(); try verifySample()
     }
     func capture(_ name: String) throws {
@@ -193,6 +199,87 @@ func checkMotionInputs(host: NSView, window: NSWindow, model: AppModel, director
     model.closeDrawer(immediate: true); try await settle()
     try require(window.frame == base, "Edge presentation mutated base")
     screen = spacious
+
+    // Retained native objects can bypass parent hitTest/AX discovery. Exercise
+    // their actual actions before a closing layout, during it and after a
+    // reversal; login/quit use the preview's isolated system action fixtures.
+    model.loginMessage = "合成登录项说明"
+    clock += 1; try click(.settings); try await tick(clock + 0.245)
+    let staleScroll = views(host).compactMap { $0 as? NSScrollView }.first!
+    func button(_ label: String) throws -> NSButton {
+        guard let match = views(host).compactMap({ $0 as? NSButton }).first(where: { $0.accessibilityLabel() == label }) else {
+            throw NSError(domain: "MotionPreview", code: 4, userInfo: [NSLocalizedDescriptionKey: "Missing \(label)"])
+        }
+        return match
+    }
+    let dismiss = try button("收起到菜单栏"), quit = try button("退出"), done = try button("完成")
+    let theme = views(host).compactMap { $0 as? NSSegmentedControl }.first!
+    let popup = views(host).compactMap { $0 as? SettingsPopUpButton }.first { $0.accessibilityLabel() == "自动刷新" }!
+    let login = views(host).compactMap { $0 as? NSSwitch }.first { $0.accessibilityLabel() == "登录后自动启动" }!
+    let local = views(host).compactMap { $0 as? NSSwitch }.first { $0.accessibilityLabel() == "读取最近本地会话的上下文" }!
+    let staleControls: [NSControl] = try [dismiss, quit, done, theme, popup, login, local,
+                                           button("立即刷新"), button("打开系统登录项")]
+    // Retain the targets too, so replacing the host alone cannot make the
+    // regression pass by deallocating an outstanding accessibility target.
+    let actions = staleControls.compactMap { control -> (NSControl, AnyObject, Selector)? in
+        guard let target = control.target, let selector = control.action else { return nil }
+        return (control, target, selector)
+    }
+    try require(actions.count == staleControls.count, "Missing retained native actions")
+    let savedTheme = model.theme, savedInterval = model.interval
+    let savedLocal = model.localContextEnabled, savedLogin = model.loginEnabled
+    let fixtureBefore = systemActionCounts()
+    var hidden = 0
+    model.onDismiss = { hidden += 1 }
+    func checkRetiredActions(_ expected: DrawerSection?) throws {
+        _ = dismiss.accessibilityPerformPress()
+        try require(hidden == 0, "Retained AX hide executed after settings retired")
+        theme.selectedSegment = savedTheme == .dark ? 1 : 2
+        popup.selectItem(withTitle: savedInterval == 30 ? "2 分钟" : "30 秒")
+        login.state = savedLogin ? .off : .on; local.state = savedLocal ? .off : .on
+        for (control, target, selector) in actions {
+            _ = NSApp.sendAction(selector, to: target, from: control)
+        }
+        try require(model.drawer.section == expected && model.theme == savedTheme && model.interval == savedInterval &&
+                    model.localContextEnabled == savedLocal && model.loginEnabled == savedLogin &&
+                    systemActionCounts() == fixtureBefore && hidden == 0,
+                    "Retained native action executed after settings retired")
+    }
+    popup.menuWillOpen(popup.menu!)
+    try require(model.isTrackingSettingsMenu, "Active popup did not track before closing")
+    clock += 1; try click(.settings)
+    try checkRetiredActions(nil)
+    try await tick(clock + 0.06)
+    try require(staleControls.allSatisfy { !$0.isEnabled }, "Retiring native controls were not disabled")
+    try checkRetiredActions(nil)
+    // The outgoing picker may deliver a previously queued action or
+    // menuDidClose after the new settings instance becomes active.
+    try click(.settings)
+    try checkRetiredActions(.settings)
+    try await tick(clock + 0.03)
+    try checkRetiredActions(.settings)
+    try await tick(clock + 0.5)
+    popup.menuDidClose(popup.menu!)
+    try await settle()
+    try require(!model.isTrackingSettingsMenu && model.settingsOpen, "Retired popup altered new settings protection")
+    try checkRetiredActions(.settings)
+    let currentDone = try button("完成")
+    try require(currentDone !== done && currentDone.isEnabled, "Reopened settings did not get a fresh enabled control")
+    try require(views(host).contains { $0 === staleScroll }, "Reversal rebuilt the scroll viewport")
+    _ = currentDone.accessibilityPerformPress()
+    try require(!model.settingsOpen, "Current native Done AX did not dismiss")
+    try await tick(clock + 1)
+    clock += 1; try click(.settings); try await tick(clock + 0.245)
+    let currentDismiss = try button("收起到菜单栏")
+    clock += 1; try click(.reset(.weekly))
+    _ = currentDismiss.accessibilityPerformPress()
+    try require(hidden == 0 && model.drawer.row == .weekly, "Settings AX action leaked into other section")
+    try await tick(clock + 0.07)
+    _ = currentDismiss.accessibilityPerformPress()
+    try require(hidden == 0 && model.drawer.row == .weekly, "Settings AX action leaked during cross-side retirement")
+    model.closeDrawer(immediate: true); try await settle()
+    model.onDismiss = nil; model.loginMessage = nil
+    print("PASS: retired original AX and native targets, reverse/reopen and cross-section input guard")
 
     // Verify the real RunLoop timer path (not a claim about displayed fps).
     let live = DrawerAnimator(panel: window, model: model, reduceMotion: { false })
